@@ -1,7 +1,7 @@
 import { SCRAPERS } from '../definitions';
 import { exportTransactions, extendAsyncTimeout, getTestsConfig, maybeTestCompanyAPI } from '../tests/tests-utils';
 import { LoginResults } from './base-scraper-with-browser';
-import VisaCalScraper from './visa-cal';
+import VisaCalScraper, { isCalApiAuthorizationRequest, isInitResponse } from './visa-cal';
 
 const COMPANY_ID = 'visaCal'; // TODO this property should be hard-coded in the provider
 const testsConfig = getTestsConfig();
@@ -9,6 +9,20 @@ const testsConfig = getTestsConfig();
 describe('VisaCal legacy scraper', () => {
   beforeAll(() => {
     extendAsyncTimeout(); // The default timeout is 5 seconds per async test, this function extends the timeout value
+  });
+
+  test('should take the token only from api.cal-online.co.il requests with a CALAuthScheme header', () => {
+    const init = 'https://api.cal-online.co.il/Authentication/api/account/init';
+    expect(isCalApiAuthorizationRequest(init, 'CALAuthScheme abc.def')).toBe(true);
+    expect(isCalApiAuthorizationRequest(init, '')).toBe(false);
+    expect(isCalApiAuthorizationRequest(init, 'Bearer abc')).toBe(false);
+    expect(isCalApiAuthorizationRequest('https://css.cal-online.co.il/cdn/cd/gwf', 'CALAuthScheme abc')).toBe(false);
+  });
+
+  test('should recognize an account/init response that holds the cards', () => {
+    expect(isInitResponse({ result: { cards: [{ cardUniqueId: 'a', last4Digits: '1234' }] } })).toBe(true);
+    expect(isInitResponse({ result: {} })).toBe(false);
+    expect(isInitResponse(undefined)).toBe(false);
   });
 
   test('should expose login fields in scrapers constant', () => {
