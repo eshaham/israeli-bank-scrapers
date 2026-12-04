@@ -317,6 +317,7 @@ export async function waitForPostLogin(page: Page) {
     waitUntilElementFound(page, '#account_num', true), // New UI
     waitUntilElementFound(page, '#matafLogoutLink', true), // Old UI
     waitUntilElementFound(page, '#validationMsg', true), // Old UI
+    waitUntilElementFound(page, '#portal-exit-portal', true), // PortalNG shell, no #card-header or #account_num
   ]);
 }
 
