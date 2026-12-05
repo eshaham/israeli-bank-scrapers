@@ -199,21 +199,35 @@ function createHeadersFromRequest(request: HTTPRequest) {
   };
 }
 
-export function getTransactionIdentifier(row: ScrapedTransaction): string | undefined {
-  if (!row.MC02AsmahtaMekoritEZ) {
-    return undefined;
-  }
-
+function getCompositeTransactionIdentifier(row: ScrapedTransaction): string {
   // The bank reuses an asmachta (MC02AsmahtaMekoritEZ) across unrelated transactions, and
   // TransactionNumber is neither always sent nor unique within an asmachta, so the asmachta on its
   // own does not identify a transaction. Compose the identifier from the other fields the bank
   // already sends for the row: its transaction date and its amount.
   // Every part comes from the response body, never from the scrape time or the row's position in
   // the response, so the same transaction yields the same identifier on every scrape.
+  // This is opt-in ('mizrahi:compositeTransactionIdentifier') because it changes the identifier of
+  // transactions that consumers have already imported.
   const transactionNumber = row.TransactionNumber ? String(row.TransactionNumber) : '0';
   const transactionDate = (row.MC02PeulaTaaEZ || '').replace(/\D/g, '');
 
   return `${row.MC02AsmahtaMekoritEZ}_${transactionNumber}_${transactionDate}_${row.MC02SchumEZ}`;
+}
+
+export function getTransactionIdentifier(
+  row: ScrapedTransaction,
+  compositeTransactionIdentifier: boolean = false,
+): string | number | undefined {
+  if (!row.MC02AsmahtaMekoritEZ) {
+    return undefined;
+  }
+  if (compositeTransactionIdentifier) {
+    return getCompositeTransactionIdentifier(row);
+  }
+  if (row.TransactionNumber && String(row.TransactionNumber) !== '1') {
+    return `${row.MC02AsmahtaMekoritEZ}-${row.TransactionNumber}`;
+  }
+  return parseInt(row.MC02AsmahtaMekoritEZ, 10);
 }
 
 async function convertTransactions(
@@ -230,7 +244,10 @@ async function convertTransactions(
 
       const result: Transaction = {
         type: TransactionTypes.Normal,
-        identifier: getTransactionIdentifier(row),
+        identifier: getTransactionIdentifier(
+          row,
+          options?.optInFeatures?.includes('mizrahi:compositeTransactionIdentifier'),
+        ),
         date: txnDate,
         processedDate: txnDate,
         originalAmount: row.MC02SchumEZ,

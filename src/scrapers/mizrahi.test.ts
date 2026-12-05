@@ -93,48 +93,79 @@ describe('getTransactionIdentifier', () => {
     };
   }
 
-  test('should return undefined when the bank sends no asmachta', () => {
-    expect(getTransactionIdentifier(createRow({ MC02AsmahtaMekoritEZ: '' }))).toBeUndefined();
+  describe('by default (legacy identifier)', () => {
+    test('should return undefined when the bank sends no asmachta', () => {
+      expect(getTransactionIdentifier(createRow({ MC02AsmahtaMekoritEZ: '' }))).toBeUndefined();
+    });
+
+    test('should return the asmachta as a number when there is no transaction number', () => {
+      expect(getTransactionIdentifier(createRow({ TransactionNumber: null }))).toBe(90000001);
+    });
+
+    test('should return the asmachta as a number when the transaction number is 1', () => {
+      expect(getTransactionIdentifier(createRow({ TransactionNumber: 1 }))).toBe(90000001);
+    });
+
+    test('should combine the asmachta and any other transaction number', () => {
+      expect(getTransactionIdentifier(createRow({ TransactionNumber: 2 }))).toBe('90000001-2');
+    });
+
+    test('should be the default when the flag is passed as false', () => {
+      expect(getTransactionIdentifier(createRow({ TransactionNumber: 2 }), false)).toBe('90000001-2');
+    });
   });
 
-  test('should compose the identifier from the asmachta, transaction number, date and amount', () => {
-    const identifier = getTransactionIdentifier(
-      createRow({ TransactionNumber: 2, MC02PeulaTaaEZ: '2026-03-01T00:00:00', MC02SchumEZ: -100.5 }),
-    );
+  describe('with mizrahi:compositeTransactionIdentifier', () => {
+    test('should return undefined when the bank sends no asmachta', () => {
+      expect(getTransactionIdentifier(createRow({ MC02AsmahtaMekoritEZ: '' }), true)).toBeUndefined();
+    });
 
-    expect(identifier).toBe('90000001_2_20260301000000_-100.5');
-  });
+    test('should compose the identifier from the asmachta, transaction number, date and amount', () => {
+      const identifier = getTransactionIdentifier(
+        createRow({ TransactionNumber: 2, MC02PeulaTaaEZ: '2026-03-01T00:00:00', MC02SchumEZ: -100.5 }),
+        true,
+      );
 
-  test('should distinguish two transactions sharing an asmachta with no transaction number', () => {
-    const first = createRow({ MC02PeulaTaaEZ: '2026-03-01T00:00:00', MC02SchumEZ: -100.5 });
-    const second = createRow({ MC02PeulaTaaEZ: '2026-03-04T00:00:00', MC02SchumEZ: -250.75 });
+      expect(identifier).toBe('90000001_2_20260301000000_-100.5');
+    });
 
-    expect(getTransactionIdentifier(first)).not.toBe(getTransactionIdentifier(second));
-  });
+    test('should use 0 for a missing transaction number', () => {
+      expect(getTransactionIdentifier(createRow({ TransactionNumber: null }), true)).toBe(
+        '90000001_0_20260301000000_-100.5',
+      );
+    });
 
-  test('should distinguish two transactions sharing an asmachta and transaction number 1', () => {
-    const first = createRow({ TransactionNumber: 1, MC02SchumEZ: -100.5 });
-    const second = createRow({ TransactionNumber: 1, MC02SchumEZ: -250.75 });
+    test('should distinguish two transactions sharing an asmachta with no transaction number', () => {
+      const first = createRow({ MC02PeulaTaaEZ: '2026-03-01T00:00:00', MC02SchumEZ: -100.5 });
+      const second = createRow({ MC02PeulaTaaEZ: '2026-03-04T00:00:00', MC02SchumEZ: -250.75 });
 
-    expect(getTransactionIdentifier(first)).not.toBe(getTransactionIdentifier(second));
-  });
+      expect(getTransactionIdentifier(first, true)).not.toBe(getTransactionIdentifier(second, true));
+    });
 
-  test('should distinguish two transactions sharing an asmachta and a repeated transaction number', () => {
-    const first = createRow({ TransactionNumber: 7, MC02PeulaTaaEZ: '2026-03-01T00:00:00' });
-    const second = createRow({ TransactionNumber: 7, MC02PeulaTaaEZ: '2026-03-09T00:00:00' });
+    test('should distinguish two transactions sharing an asmachta and transaction number 1', () => {
+      const first = createRow({ TransactionNumber: 1, MC02SchumEZ: -100.5 });
+      const second = createRow({ TransactionNumber: 1, MC02SchumEZ: -250.75 });
 
-    expect(getTransactionIdentifier(first)).not.toBe(getTransactionIdentifier(second));
-  });
+      expect(getTransactionIdentifier(first, true)).not.toBe(getTransactionIdentifier(second, true));
+    });
 
-  test('should derive the same identifier twice for the same transaction', () => {
-    expect(getTransactionIdentifier(createRow({ TransactionNumber: 3 }))).toBe(
-      getTransactionIdentifier(createRow({ TransactionNumber: 3 })),
-    );
-  });
+    test('should distinguish two transactions sharing an asmachta and a repeated transaction number', () => {
+      const first = createRow({ TransactionNumber: 7, MC02PeulaTaaEZ: '2026-03-01T00:00:00' });
+      const second = createRow({ TransactionNumber: 7, MC02PeulaTaaEZ: '2026-03-09T00:00:00' });
 
-  test('should not depend on IsTodayTransaction, which changes between scrapes', () => {
-    expect(getTransactionIdentifier(createRow({ IsTodayTransaction: true }))).toBe(
-      getTransactionIdentifier(createRow({ IsTodayTransaction: false })),
-    );
+      expect(getTransactionIdentifier(first, true)).not.toBe(getTransactionIdentifier(second, true));
+    });
+
+    test('should derive the same identifier twice for the same transaction', () => {
+      expect(getTransactionIdentifier(createRow({ TransactionNumber: 3 }), true)).toBe(
+        getTransactionIdentifier(createRow({ TransactionNumber: 3 }), true),
+      );
+    });
+
+    test('should not depend on IsTodayTransaction, which changes between scrapes', () => {
+      expect(getTransactionIdentifier(createRow({ IsTodayTransaction: true }), true)).toBe(
+        getTransactionIdentifier(createRow({ IsTodayTransaction: false }), true),
+      );
+    });
   });
 });
