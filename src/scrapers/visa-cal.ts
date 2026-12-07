@@ -259,12 +259,14 @@ async function getLoginFrame(page: Page) {
 }
 
 /**
- * The current site shows a rejected login by routing the login iframe to
- * /calconnect/error;...;error=<message> (a "לא נוכל להמשיך" screen) instead of the .general-error element.
+ * The current site shows a rejected login by routing the login iframe to an error route instead of the
+ * .general-error element: digital-web.cal-online.co.il/calconnect/error;...;error=<message> (a "לא נוכל להמשיך"
+ * screen), or, after /regular-login, connect.cal-online.co.il/error;...;error=<message>.
  */
 export function isInvalidPasswordErrorUrl(frameUrl: string) {
   const url = safeDecodeURIComponent(frameUrl);
-  return url.includes('/calconnect/error') && url.includes(InvalidPasswordMessage);
+  const isErrorRoute = url.includes('/calconnect/error') || /^https:\/\/connect\.cal-online\.co\.il\/error\b/.test(url);
+  return isErrorRoute && url.includes(InvalidPasswordMessage);
 }
 
 async function hasInvalidPasswordError(page: Page) {

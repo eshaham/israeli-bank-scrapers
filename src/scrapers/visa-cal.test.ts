@@ -64,6 +64,15 @@ describe('isInvalidPasswordErrorUrl', () => {
     expect(isInvalidPasswordErrorUrl(errorUrl('שם המשתמש או הסיסמה שהוזנו שגויים'))).toBe(true);
   });
 
+  test('detects the invalid-password error route after /regular-login', () => {
+    // the login iframe goes to connect.cal-online.co.il/error after /regular-login (reported on PR #1184)
+    const connectErrorUrl = (message: string) =>
+      `https://connect.cal-online.co.il/error;status=400;ok=false;error=${encodeURIComponent(message)}`;
+    expect(isInvalidPasswordErrorUrl(connectErrorUrl('שם המשתמש או הסיסמה שהוזנו שגויים'))).toBe(true);
+    expect(isInvalidPasswordErrorUrl(connectErrorUrl('שגיאה כללית'))).toBe(false);
+    expect(isInvalidPasswordErrorUrl('https://connect.cal-online.co.il/regular-login')).toBe(false);
+  });
+
   test('ignores other errors and other routes', () => {
     expect(isInvalidPasswordErrorUrl(errorUrl('שגיאה כללית'))).toBe(false);
     expect(isInvalidPasswordErrorUrl('https://digital-web.cal-online.co.il/calconnect/index.html')).toBe(false);
