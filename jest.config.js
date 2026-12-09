@@ -9,10 +9,13 @@ const config = {
   transform: {
     '^.+\\.ts$': ['ts-jest'],
   },
+  moduleNameMapper: {
+    '^puppeteer(-core)?$': '<rootDir>/tests/puppeteer$1.cjs',
+  },
   setupFilesAfterEnv: [
     './tests/jest-setup.ts',
   ],
-  testEnvironment: 'node',
+  testEnvironment: '<rootDir>/tests/native-require-environment.cjs',
 };
 
 module.exports = config;
