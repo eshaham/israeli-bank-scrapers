@@ -42,13 +42,30 @@ const BASE_API_ACTIONS_URL = 'https://onlinelcapi.max.co.il';
 const HOME_PAGE_DATA_URL = `${BASE_API_ACTIONS_URL}/api/registered/getHomePageData`;
 const LOGIN_URL = `${BASE_API_ACTIONS_URL}/api/registered/clientcontext`;
 
+// Subset of Max's LoginStatus enum, with locally normalized names.
+// Source: https://www.max.co.il/main-es2015.fb3c4dbdfbfa73f8df44.js.map
+// Original source: ClientApp/app/shared/cardholders-core/models/login-result.ts:19-27.
 enum MaxLoginStatus {
   Success = 0,
   PasswordExpired = 1,
   Failed = 4,
 }
 
-const INVALID_CREDENTIALS_LOGIN_CODE = 11;
+// Inferred name for the LoginCode used here, not an enum published by Max (LoginCode is a number).
+// Source: https://www.max.co.il/main-es2015.fb3c4dbdfbfa73f8df44.js.map
+// Original source: ClientApp/app/modules/login/login-popup/base-components/base-login.component.ts:263-275.
+// Case 11 displays wrongDetails11 or wrongDetails11Id.
+enum MaxLoginCode {
+  InvalidDetails = 11,
+}
+
+// Inferred name for the ReturnCode used here, not an enum published by Max (ReturnCode is a number).
+// Source: https://www.max.co.il/main-es2015.fb3c4dbdfbfa73f8df44.js.map
+// Original source: ClientApp/app/modules/login/login-popup/otp-login-form/otp-login-form.component.ts:294-326.
+// Case 0 advances the OTP flow; API request success alone does not mean login succeeded.
+enum MaxReturnCode {
+  Success = 0,
+}
 
 enum MaxPlanName {
   Normal = 'רגילה',
@@ -386,7 +403,7 @@ class MaxScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> {
             return null;
           }
         });
-        if (context?.code !== 0 || typeof context.authenticated !== 'boolean') {
+        if (context?.code !== MaxReturnCode.Success || typeof context.authenticated !== 'boolean') {
           throw new Error('Max API login bootstrap is unavailable or blocked');
         }
         version = context.version || '';
@@ -442,15 +459,18 @@ class MaxScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> {
       postAction: async () => {},
       possibleResults: {
         [LoginResults.Success]: [
-          () => Promise.resolve(loginResult?.code === 0 && loginResult.status === MaxLoginStatus.Success),
+          () =>
+            Promise.resolve(
+              loginResult?.code === MaxReturnCode.Success && loginResult.status === MaxLoginStatus.Success,
+            ),
         ],
         [LoginResults.ChangePassword]: [() => Promise.resolve(loginResult?.status === MaxLoginStatus.PasswordExpired)],
         [LoginResults.InvalidPassword]: [
           () =>
             Promise.resolve(
-              loginResult?.code === 0 &&
+              loginResult?.code === MaxReturnCode.Success &&
                 loginResult.status === MaxLoginStatus.Failed &&
-                loginResult.loginCode === INVALID_CREDENTIALS_LOGIN_CODE,
+                loginResult.loginCode === MaxLoginCode.InvalidDetails,
             ),
         ],
         [LoginResults.UnknownError]: [() => Promise.resolve(true)],
