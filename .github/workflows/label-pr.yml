@@ -1,0 +1,69 @@
+name: Label PR by scraper scope
+
+on:
+  pull_request_target:
+    types: [opened, reopened, edited]
+  push:
+    branches: [master]
+    paths: [.github/workflows/label-pr.yml]
+  workflow_dispatch:
+
+permissions:
+  issues: write
+  pull-requests: read
+
+jobs:
+  label:
+    if: github.event_name != 'pull_request_target' || github.event.action != 'edited' || github.event.changes.title != null
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v9
+        with:
+          script: |
+            const labels = await github.paginate(github.rest.issues.listLabelsForRepo, {
+              ...context.repo,
+              per_page: 100,
+            });
+            const knownLabels = new Set(labels.map(({ name }) => name));
+            const prs = context.eventName === 'pull_request_target'
+              ? [context.payload.pull_request]
+              : await github.paginate(github.rest.pulls.list, {
+                  ...context.repo,
+                  state: 'open',
+                  per_page: 100,
+                });
+
+            for (const pr of prs) {
+              const match = /^[a-z][a-z0-9-]*\(([^()\r\n]+)\)!?: \S/i.exec(pr.title);
+              const candidate = match ? `scraper:${match[1]}` : undefined;
+              const target = knownLabels.has(candidate) ? candidate : undefined;
+              const currentLabels = pr.labels.map(({ name }) => name);
+              const stale = currentLabels.filter(name => name.startsWith('scraper:') && name !== target);
+              const issue = { ...context.repo, issue_number: pr.number };
+
+              if (target && !currentLabels.includes(target)) {
+                await github.rest.issues.addLabels({ ...issue, labels: [target] });
+              }
+
+              if (!stale.length) continue;
+              const events = await github.paginate(github.rest.issues.listEvents, {
+                ...issue,
+                per_page: 100,
+              });
+              const latest = new Map();
+              for (const event of events) {
+                if (event.event !== 'labeled' || !stale.includes(event.label?.name)) continue;
+                const previous = latest.get(event.label.name);
+                if (!previous || event.created_at > previous.created_at ||
+                    (event.created_at === previous.created_at && event.id > previous.id)) {
+                  latest.set(event.label.name, event);
+                }
+              }
+
+              for (const name of stale) {
+                // Treat Actions-bot scraper assignments as workflow-owned.
+                if (latest.get(name)?.actor?.login === 'github-actions[bot]') {
+                  await github.rest.issues.removeLabel({ ...issue, name });
+                }
+              }
+            }
