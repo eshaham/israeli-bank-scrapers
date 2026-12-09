@@ -42,6 +42,14 @@ const BASE_API_ACTIONS_URL = 'https://onlinelcapi.max.co.il';
 const HOME_PAGE_DATA_URL = `${BASE_API_ACTIONS_URL}/api/registered/getHomePageData`;
 const LOGIN_URL = `${BASE_API_ACTIONS_URL}/api/registered/clientcontext`;
 
+enum MaxLoginStatus {
+  Success = 0,
+  PasswordExpired = 1,
+  Failed = 4,
+}
+
+const INVALID_CREDENTIALS_LOGIN_CODE = 11;
+
 enum MaxPlanName {
   Normal = 'רגילה',
   ImmediateCharge = 'חיוב עסקות מיידי',
@@ -433,10 +441,17 @@ class MaxScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> {
       },
       postAction: async () => {},
       possibleResults: {
-        [LoginResults.Success]: [() => Promise.resolve(loginResult?.code === 0 && loginResult.status === 0)],
-        [LoginResults.ChangePassword]: [() => Promise.resolve(loginResult?.status === 1)],
+        [LoginResults.Success]: [
+          () => Promise.resolve(loginResult?.code === 0 && loginResult.status === MaxLoginStatus.Success),
+        ],
+        [LoginResults.ChangePassword]: [() => Promise.resolve(loginResult?.status === MaxLoginStatus.PasswordExpired)],
         [LoginResults.InvalidPassword]: [
-          () => Promise.resolve(loginResult?.code === 0 && loginResult.status === 4 && loginResult.loginCode === 11),
+          () =>
+            Promise.resolve(
+              loginResult?.code === 0 &&
+                loginResult.status === MaxLoginStatus.Failed &&
+                loginResult.loginCode === INVALID_CREDENTIALS_LOGIN_CODE,
+            ),
         ],
         [LoginResults.UnknownError]: [() => Promise.resolve(true)],
       },

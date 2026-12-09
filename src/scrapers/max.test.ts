@@ -17,25 +17,27 @@ describe('Max scraper', () => {
     expect(SCRAPERS.max.loginFields).toContain('password');
   });
 
-  test.each([
-    [0, 11, true],
-    [0, 13, false],
-    [0, 17, false],
-    [0, 30, false],
-    [0, 9, false],
-    [1, 11, false],
+  test.each<[number, number, number, LoginResults, boolean]>([
+    [0, 4, 11, LoginResults.InvalidPassword, true],
+    [0, 4, 13, LoginResults.InvalidPassword, false],
+    [0, 4, 17, LoginResults.InvalidPassword, false],
+    [0, 4, 30, LoginResults.InvalidPassword, false],
+    [0, 4, 9, LoginResults.InvalidPassword, false],
+    [1, 4, 11, LoginResults.InvalidPassword, false],
+    [0, 1, 0, LoginResults.ChangePassword, true],
+    [0, 4, 0, LoginResults.ChangePassword, false],
   ])(
-    'classifies failed login envelope %i, LoginCode %i as invalid credentials: %s',
-    async (code, loginCode, expected) => {
+    'classifies login envelope %i, status %i, LoginCode %i as %s: %s',
+    async (code, status, loginCode, result, expected) => {
       const scraper = new MaxScraper({ companyId: CompanyTypes.max, startDate: new Date('2026-01-01') });
       Object.defineProperty(scraper, 'page', {
-        value: { evaluate: jest.fn().mockResolvedValue({ code, status: 4, loginCode }) },
+        value: { evaluate: jest.fn().mockResolvedValue({ code, status, loginCode }) },
       });
       const options = scraper.getLoginOptions({ username: 'invented-user', password: 'invented-password' });
       if (typeof options.submitButtonSelector !== 'function') throw new Error('Expected API login action');
       await options.submitButtonSelector();
-      const condition = options.possibleResults[LoginResults.InvalidPassword]?.[0];
-      if (typeof condition !== 'function') throw new Error('Expected invalid-password condition');
+      const condition = options.possibleResults[result]?.[0];
+      if (typeof condition !== 'function') throw new Error('Expected login-result condition');
       expect(await condition()).toBe(expected);
     },
   );
