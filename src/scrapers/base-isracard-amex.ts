@@ -538,6 +538,10 @@ class IsracardAmexBaseScraper extends BaseScraperWithBrowser<ScraperSpecificCred
 
     await maskHeadlessUserAgent(this.page);
 
+    // The base scraper disables the page cache, but Isracard's bot protection answers 403 to the login
+    // page when the cache is disabled.
+    await this.page.setCacheEnabled(true);
+
     await this.navigateTo(`${this.baseUrl}/personalarea/Login`);
 
     this.emitProgress(ScraperProgressTypes.LoggingIn);
