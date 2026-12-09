@@ -57,6 +57,23 @@ interface ExternalBrowserContextOptions {
   browserContext: BrowserContext;
 }
 
+interface ExternalPageOptions {
+  /**
+   * An externally created page that is already showing the scraper's login page.
+   *
+   * Use this when the provider blocks pages that automation navigated itself. Max, for
+   * example, serves a Radware anti-bot challenge instead of the login page whenever the
+   * navigation comes from a browser under automation control, even when the browser is a
+   * normally launched Chrome and the navigation is renderer-initiated. Letting the browser
+   * load the login page on its own (for example by passing the url on its command line)
+   * and attaching afterwards gets through.
+   *
+   * The library will not navigate this page away from `loginUrl` and will not close it;
+   * the caller owns its lifecycle.
+   */
+  page: Page;
+}
+
 interface DefaultBrowserOptions {
   /**
    * shows the browser while scraping, good for debugging (default false)
@@ -91,7 +108,11 @@ interface DefaultBrowserOptions {
   prepareBrowser?: (browser: Browser) => Promise<void>;
 }
 
-type ScraperBrowserOptions = ExternalBrowserOptions | ExternalBrowserContextOptions | DefaultBrowserOptions;
+type ScraperBrowserOptions =
+  | ExternalBrowserOptions
+  | ExternalBrowserContextOptions
+  | ExternalPageOptions
+  | DefaultBrowserOptions;
 
 export type ScraperOptions = ScraperBrowserOptions & {
   /**

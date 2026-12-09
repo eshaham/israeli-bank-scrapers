@@ -176,6 +176,39 @@ const scrapeResult = await scraper.scrape({ username: 'vr29485', password: 'some
 await browser.close();
 ```
 
+### ExternalPageOptions
+
+This option allows you to provide a page that is **already showing the scraper's login page**, instead of letting the library open and navigate one.
+
+Use it when the provider blocks pages that automation navigated itself. Max, for example, serves a Radware anti-bot challenge instead of the login page whenever the navigation comes from a browser under automation control — this holds even for a normally launched Chrome and even when the navigation is renderer-initiated (`location.href`), so no navigation option avoids it. Letting the browser load the login page on its own and attaching afterwards gets through.
+
+The library will not navigate this page away from the login url, and will not close it — the caller owns its lifecycle.
+
+Example (the browser loads the login page itself, via its command line):
+
+```typescript
+import { spawn } from 'node:child_process';
+import puppeteer from 'puppeteer';
+import { CompanyTypes, createScraper } from 'israeli-bank-scrapers';
+
+// 1. Let the browser load the login page on its own.
+spawn(CHROME_PATH, ['--remote-debugging-port=9222', `--user-data-dir=${PROFILE_DIR}`, 'https://www.max.co.il/login']);
+
+// 2. Attach only after it has finished loading (poll http://127.0.0.1:9222/json/list).
+const browser = await puppeteer.connect({ browserURL: 'http://127.0.0.1:9222', defaultViewport: null });
+const page = (await browser.pages()).find(p => p.url().startsWith('https://www.max.co.il/login'));
+
+// 3. Hand that page to the scraper.
+const scraper = createScraper({
+  companyId: CompanyTypes.max,
+  startDate: new Date('2020-05-01'),
+  page,
+});
+const scrapeResult = await scraper.scrape({ username: 'vr29485', password: 'sometingsomething' });
+```
+
+See `examples/max-attached-page.ts` for a complete, runnable version.
+
 ### OptIn Features
 
 Some scrapers support opt-in features that can be enabled by passing the `optInFeatures` option when creating the scraper.
@@ -363,6 +396,14 @@ const credentials = {
 };
 ```
 This scraper supports fetching transaction from up to one year.
+
+Since December 7 2026, Max serves a Radware anti-bot challenge (hCaptcha) instead of the login page when the page load is initiated by a browser under automation control. This surfaces as a pre-login failure, before any credentials are submitted:
+
+```text
+Waiting for selector `.personal-area > a.go-to-personal-area` failed
+```
+
+To work around it, load the login page with the browser itself and hand the resulting page to the scraper via [`ExternalPageOptions`](#externalpageoptions). Note that the block escalates per-IP with repeated automated attempts, so avoid retrying in a loop.
 
 ## Isracard scraper
 This scraper expects the following credentials object:

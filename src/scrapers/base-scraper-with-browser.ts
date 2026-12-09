@@ -113,7 +113,11 @@ class BaseScraperWithBrowser<TCredentials extends ScraperCredentials> extends Ba
 
     this.page = page;
 
-    this.cleanups.push(() => page.close());
+    if ('page' in this.options) {
+      debug('page was provided in options, its lifecycle is owned by the caller');
+    } else {
+      this.cleanups.push(() => page.close());
+    }
 
     if (this.options.defaultTimeout) {
       this.page.setDefaultTimeout(this.options.defaultTimeout);
@@ -138,6 +142,11 @@ class BaseScraperWithBrowser<TCredentials extends ScraperCredentials> extends Ba
 
   private async initializePage() {
     debug('initialize browser page');
+    if ('page' in this.options) {
+      debug('Using the page instance provided in options');
+      return this.options.page;
+    }
+
     if ('browserContext' in this.options) {
       debug('Using the browser context provided in options');
       return this.options.browserContext.newPage();
@@ -192,6 +201,14 @@ class BaseScraperWithBrowser<TCredentials extends ScraperCredentials> extends Ba
     waitUntil: PuppeteerLifeCycleEvent | undefined = 'load',
     retries = this.options.navigationRetryCount ?? 0,
   ): Promise<void> {
+    // A caller-provided page is already on the target url, loaded outside of automation
+    // control. Navigating it here is exactly what some providers' anti-bot checks look
+    // for, so keep the page as it was handed to us.
+    if ('page' in this.options && this.page?.url().startsWith(url)) {
+      debug(`already on ${url} in the page provided in options, skipping navigation`);
+      return;
+    }
+
     const response = await this.page?.goto(url, { waitUntil });
     if (response === null) {
       // note: response will be null when navigating to same url while changing the hash part.
