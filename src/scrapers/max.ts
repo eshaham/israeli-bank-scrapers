@@ -3,23 +3,15 @@ import { type Page } from 'puppeteer';
 import { DOLLAR_CURRENCY, EURO_CURRENCY, SHEKEL_CURRENCY } from '../constants';
 import getAllMonthMoments from '../helpers/dates';
 import { getDebug } from '../helpers/debug';
-import { clickButton, elementPresentOnPage, waitUntilElementFound } from '../helpers/elements-interactions';
 import { fetchGetWithinPage } from '../helpers/fetch';
-import { waitForRedirect } from '../helpers/navigation';
 import {
   filterOldTransactions,
   fixInstallments,
   sortTransactionsByDate,
   getRawTransaction,
 } from '../helpers/transactions';
-import { sleep } from '../helpers/waiting';
 import { TransactionStatuses, TransactionTypes, type Transaction, type TransactionsAccount } from '../transactions';
-import {
-  BaseScraperWithBrowser,
-  LoginResults,
-  type LoginOptions,
-  type PossibleLoginResults,
-} from './base-scraper-with-browser';
+import { BaseScraperWithBrowser, LoginResults, type LoginOptions } from './base-scraper-with-browser';
 import { type ScraperOptions } from './interface';
 
 const debug = getDebug('max');
@@ -47,12 +39,8 @@ export interface ScrapedTransaction {
 }
 
 const BASE_API_ACTIONS_URL = 'https://onlinelcapi.max.co.il';
-const BASE_WELCOME_URL = 'https://www.max.co.il';
-const HOME_PAGE_DATA_URL = `${BASE_WELCOME_URL}/api/registered/getHomePageData`;
-
-const LOGIN_URL = `${BASE_WELCOME_URL}/login`;
-const PASSWORD_EXPIRED_URL = `${BASE_WELCOME_URL}/renew-password`;
-const SUCCESS_URL = `${BASE_WELCOME_URL}/homepage/personal`;
+const HOME_PAGE_DATA_URL = `${BASE_API_ACTIONS_URL}/api/registered/getHomePageData`;
+const LOGIN_URL = `${BASE_API_ACTIONS_URL}/api/registered/clientcontext`;
 
 enum MaxPlanName {
   Normal = 'רגילה',
@@ -80,9 +68,6 @@ enum MaxPlanName {
   MonthlyChargeDistribution = 'חלוקת חיוב חודשי',
 }
 
-const INVALID_DETAILS_SELECTOR = '#popupWrongDetails';
-const LOGIN_ERROR_SELECTOR = '#popupCardHoldersLoginError';
-
 interface HomePageCard {
   Last4Digits: string;
   CreditLimit: number | null;
@@ -102,14 +87,6 @@ interface HomePageDataResult {
 }
 
 const categories = new Map<number, string>();
-
-function redirectOrDialog(page: Page) {
-  return Promise.race([
-    waitForRedirect(page, 20000, false, [BASE_WELCOME_URL, `${BASE_WELCOME_URL}/`]),
-    waitUntilElementFound(page, INVALID_DETAILS_SELECTOR, true),
-    waitUntilElementFound(page, LOGIN_ERROR_SELECTOR, true),
-  ]);
-}
 
 function getTransactionsUrl(monthMoment: Moment) {
   const month = monthMoment.month() + 1;
@@ -379,61 +356,83 @@ async function fetchTransactions(page: Page, options: ScraperOptions) {
   return { allResults, homePageCards };
 }
 
-function getPossibleLoginResults(page: Page): PossibleLoginResults {
-  const urls: PossibleLoginResults = {};
-  urls[LoginResults.Success] = [SUCCESS_URL];
-  urls[LoginResults.ChangePassword] = [PASSWORD_EXPIRED_URL];
-  urls[LoginResults.InvalidPassword] = [
-    async () => {
-      return elementPresentOnPage(page, INVALID_DETAILS_SELECTOR);
-    },
-  ];
-  urls[LoginResults.UnknownError] = [
-    async () => {
-      return elementPresentOnPage(page, LOGIN_ERROR_SELECTOR);
-    },
-  ];
-  return urls;
-}
-
-function createLoginFields(credentials: ScraperSpecificCredentials) {
-  return [
-    { selector: '#user-name', value: credentials.username },
-    { selector: '#password', value: credentials.password },
-  ];
-}
-
 type ScraperSpecificCredentials = { username: string; password: string };
 
 class MaxScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> {
   getLoginOptions(credentials: ScraperSpecificCredentials): LoginOptions {
+    let version = '';
+    let loginResult: { code: number; status?: number } | undefined;
     return {
       loginUrl: LOGIN_URL,
-      fields: createLoginFields(credentials),
-      submitButtonSelector: 'app-user-login-form .general-button.send-me-code',
-      preAction: async () => {
-        if (await elementPresentOnPage(this.page, '#closePopup')) {
-          await clickButton(this.page, '#closePopup');
-        }
-        await clickButton(this.page, '.personal-area > a.go-to-personal-area');
-        if (await elementPresentOnPage(this.page, '.login-link#private')) {
-          await clickButton(this.page, '.login-link#private');
-        }
-        // Try twice in case it can't find it the first time
-        try {
-          await waitUntilElementFound(this.page, '#login-password-link', true, 10000);
-        } catch {
-          await sleep(1000);
-          await waitUntilElementFound(this.page, '#login-password-link', true, 10000);
-        }
-        await clickButton(this.page, '#login-password-link');
-        await waitUntilElementFound(this.page, '#login-password.tab-pane.active app-user-login-form', true);
-      },
+      fields: [],
       checkReadiness: async () => {
-        await waitUntilElementFound(this.page, '.personal-area > a.go-to-personal-area', true);
+        const context = await this.page.evaluate(() => {
+          try {
+            const body = JSON.parse(document.querySelector('pre')?.textContent || document.body.innerText);
+            return {
+              code: body.ReturnCode,
+              authenticated: body.Result?.IsAuthenticated,
+              version: body.Result?.Version,
+            };
+          } catch {
+            return null;
+          }
+        });
+        if (context?.code !== 0 || typeof context.authenticated !== 'boolean') {
+          throw new Error('Max API login bootstrap is unavailable or blocked');
+        }
+        version = context.version || '';
       },
-      postAction: async () => redirectOrDialog(this.page),
-      possibleResults: getPossibleLoginResults(this.page),
+      submitButtonSelector: async () => {
+        loginResult = await this.page.evaluate(
+          async ({ baseUrl, credentials, version }) => {
+            let token: string | null = null;
+            let sessionId = crypto.randomUUID();
+            const correlationId = crypto.randomUUID();
+            async function post(path: string, body: Record<string, unknown>) {
+              const headers: Record<string, string> = {
+                'Content-Type': 'application/json',
+                SID: sessionId,
+                CID: correlationId,
+                URF: '',
+                CAV: version,
+              };
+              const xsrf = document.cookie.split('; ').find(cookie => cookie.startsWith('OnlineLC-XSRF-TOKEN='));
+              if (xsrf) headers['X-OnlineLC-XSRF-TOKEN'] = xsrf.slice('OnlineLC-XSRF-TOKEN='.length);
+              if (token) headers.Authorization = `Bearer ${token}`;
+              const response = await fetch(`${baseUrl}/api/login/${path}`, {
+                method: 'POST',
+                credentials: 'include',
+                redirect: 'error',
+                headers,
+                body: JSON.stringify(body),
+              });
+              if (!response.ok) throw new Error(`Max API login request failed (${response.status})`);
+              token = response.headers.get('Token');
+              if (response.status === 204) return null;
+              if (!response.headers.get('Content-Type')?.includes('application/json')) {
+                throw new Error('Max API login returned a non-JSON response or challenge');
+              }
+              return response.json();
+            }
+            await post('logoff', { logoff: true });
+            sessionId = crypto.randomUUID();
+            const response = await post('login', {
+              username: credentials.username,
+              password: credentials.password,
+              id: null,
+            });
+            return { code: response.ReturnCode, status: response.Result?.LoginStatus };
+          },
+          { baseUrl: BASE_API_ACTIONS_URL, credentials, version },
+        );
+      },
+      postAction: async () => {},
+      possibleResults: {
+        [LoginResults.Success]: [() => Promise.resolve(loginResult?.code === 0 && loginResult.status === 0)],
+        [LoginResults.ChangePassword]: [() => Promise.resolve(loginResult?.status === 1)],
+        [LoginResults.UnknownError]: [() => Promise.resolve(true)],
+      },
       waitUntil: 'domcontentloaded',
     };
   }
