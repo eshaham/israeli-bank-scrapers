@@ -1,6 +1,6 @@
 import MaxScraper, { getMemo } from './max';
 import { maybeTestCompanyAPI, extendAsyncTimeout, getTestsConfig, exportTransactions } from '../tests/tests-utils';
-import { SCRAPERS } from '../definitions';
+import { CompanyTypes, SCRAPERS } from '../definitions';
 import { LoginResults } from './base-scraper-with-browser';
 
 const COMPANY_ID = 'max'; // TODO this property should be hard-coded in the provider
@@ -16,6 +16,31 @@ describe('Max scraper', () => {
     expect(SCRAPERS.max.loginFields).toContain('username');
     expect(SCRAPERS.max.loginFields).toContain('password');
   });
+
+  test.each<[number, number, number, LoginResults, boolean]>([
+    [0, 4, 11, LoginResults.InvalidPassword, true],
+    [0, 4, 13, LoginResults.InvalidPassword, false],
+    [0, 4, 17, LoginResults.InvalidPassword, false],
+    [0, 4, 30, LoginResults.InvalidPassword, false],
+    [0, 4, 9, LoginResults.InvalidPassword, false],
+    [1, 4, 11, LoginResults.InvalidPassword, false],
+    [0, 1, 0, LoginResults.ChangePassword, true],
+    [0, 4, 0, LoginResults.ChangePassword, false],
+  ])(
+    'classifies login envelope %i, status %i, LoginCode %i as %s: %s',
+    async (code, status, loginCode, result, expected) => {
+      const scraper = new MaxScraper({ companyId: CompanyTypes.max, startDate: new Date('2026-01-01') });
+      Object.defineProperty(scraper, 'page', {
+        value: { evaluate: jest.fn().mockResolvedValue({ code, status, loginCode }) },
+      });
+      const options = scraper.getLoginOptions({ username: 'invented-user', password: 'invented-password' });
+      if (typeof options.submitButtonSelector !== 'function') throw new Error('Expected API login action');
+      await options.submitButtonSelector();
+      const condition = options.possibleResults[result]?.[0];
+      if (typeof condition !== 'function') throw new Error('Expected login-result condition');
+      expect(await condition()).toBe(expected);
+    },
+  );
 
   maybeTestCompanyAPI(COMPANY_ID, config => config.companyAPI.invalidPassword)(
     'should fail on invalid user/password"',
