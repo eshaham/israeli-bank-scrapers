@@ -12,6 +12,11 @@ permissions:
   issues: write
   pull-requests: read
 
+concurrency:
+  group: scraper-label-reconciliation
+  queue: max
+  cancel-in-progress: false
+
 jobs:
   label:
     if: github.event_name != 'pull_request_target' || github.event.action != 'edited' || github.event.changes.title != null
@@ -33,7 +38,13 @@ jobs:
                   per_page: 100,
                 });
 
-            for (const pr of prs) {
+            for (const { number } of prs) {
+              const { data: pr } = await github.rest.pulls.get({
+                ...context.repo,
+                pull_number: number,
+              });
+              if (pr.state !== 'open') continue;
+
               const match = /^[a-z][a-z0-9-]*\(([^()\r\n]+)\)!?: \S/i.exec(pr.title);
               const candidate = match ? `scraper:${match[1]}` : undefined;
               const target = knownLabels.has(candidate) ? candidate : undefined;
