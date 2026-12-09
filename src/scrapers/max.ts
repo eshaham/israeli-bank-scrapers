@@ -473,7 +473,6 @@ class MaxScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> {
                 loginResult.loginCode === MaxLoginCode.InvalidDetails,
             ),
         ],
-        [LoginResults.UnknownError]: [() => Promise.resolve(true)],
       },
       waitUntil: 'domcontentloaded',
     };
