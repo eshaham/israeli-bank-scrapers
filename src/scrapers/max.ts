@@ -361,7 +361,7 @@ type ScraperSpecificCredentials = { username: string; password: string };
 class MaxScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> {
   getLoginOptions(credentials: ScraperSpecificCredentials): LoginOptions {
     let version = '';
-    let loginResult: { code: number; status?: number } | undefined;
+    let loginResult: { code: number; status?: number; loginCode?: number } | undefined;
     return {
       loginUrl: LOGIN_URL,
       fields: [],
@@ -422,7 +422,11 @@ class MaxScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> {
               password: credentials.password,
               id: null,
             });
-            return { code: response.ReturnCode, status: response.Result?.LoginStatus };
+            return {
+              code: response.ReturnCode,
+              status: response.Result?.LoginStatus,
+              loginCode: response.Result?.LoginCode,
+            };
           },
           { baseUrl: BASE_API_ACTIONS_URL, credentials, version },
         );
@@ -431,6 +435,9 @@ class MaxScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> {
       possibleResults: {
         [LoginResults.Success]: [() => Promise.resolve(loginResult?.code === 0 && loginResult.status === 0)],
         [LoginResults.ChangePassword]: [() => Promise.resolve(loginResult?.status === 1)],
+        [LoginResults.InvalidPassword]: [
+          () => Promise.resolve(loginResult?.code === 0 && loginResult.status === 4 && loginResult.loginCode === 11),
+        ],
         [LoginResults.UnknownError]: [() => Promise.resolve(true)],
       },
       waitUntil: 'domcontentloaded',

@@ -1,6 +1,6 @@
 import MaxScraper, { getMemo } from './max';
 import { maybeTestCompanyAPI, extendAsyncTimeout, getTestsConfig, exportTransactions } from '../tests/tests-utils';
-import { SCRAPERS } from '../definitions';
+import { CompanyTypes, SCRAPERS } from '../definitions';
 import { LoginResults } from './base-scraper-with-browser';
 
 const COMPANY_ID = 'max'; // TODO this property should be hard-coded in the provider
@@ -16,6 +16,29 @@ describe('Max scraper', () => {
     expect(SCRAPERS.max.loginFields).toContain('username');
     expect(SCRAPERS.max.loginFields).toContain('password');
   });
+
+  test.each([
+    [0, 11, true],
+    [0, 13, false],
+    [0, 17, false],
+    [0, 30, false],
+    [0, 9, false],
+    [1, 11, false],
+  ])(
+    'classifies failed login envelope %i, LoginCode %i as invalid credentials: %s',
+    async (code, loginCode, expected) => {
+      const scraper = new MaxScraper({ companyId: CompanyTypes.max, startDate: new Date('2026-01-01') });
+      Object.defineProperty(scraper, 'page', {
+        value: { evaluate: jest.fn().mockResolvedValue({ code, status: 4, loginCode }) },
+      });
+      const options = scraper.getLoginOptions({ username: 'invented-user', password: 'invented-password' });
+      if (typeof options.submitButtonSelector !== 'function') throw new Error('Expected API login action');
+      await options.submitButtonSelector();
+      const condition = options.possibleResults[LoginResults.InvalidPassword]?.[0];
+      if (typeof condition !== 'function') throw new Error('Expected invalid-password condition');
+      expect(await condition()).toBe(expected);
+    },
+  );
 
   maybeTestCompanyAPI(COMPANY_ID, config => config.companyAPI.invalidPassword)(
     'should fail on invalid user/password"',
