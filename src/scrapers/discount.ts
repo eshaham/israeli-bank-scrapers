@@ -46,7 +46,7 @@ interface ScrapedTransactionData {
   };
 }
 
-function convertTransactions(
+export function convertTransactions(
   txns: ScrapedTransaction[],
   txnStatus: TransactionStatuses,
   options?: ScraperOptions,

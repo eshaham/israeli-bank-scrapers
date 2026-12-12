@@ -1,6 +1,8 @@
-import DiscountScraper from './discount';
+import DiscountScraper, { convertTransactions } from './discount';
 import { maybeTestCompanyAPI, extendAsyncTimeout, getTestsConfig, exportTransactions } from '../tests/tests-utils';
-import { SCRAPERS } from '../definitions';
+import { CompanyTypes, SCRAPERS } from '../definitions';
+import { type ScraperOptions } from './interface';
+import { TransactionStatuses, TransactionTypes } from '../transactions';
 import { LoginResults } from './base-scraper-with-browser';
 
 const COMPANY_ID = 'discount'; // TODO this property should be hard-coded in the provider
@@ -50,5 +52,69 @@ describe('Discount legacy scraper', () => {
     expect(result.success).toBeTruthy();
 
     exportTransactions(COMPANY_ID, result.accounts || []);
+  });
+});
+
+describe('convertTransactions', () => {
+  type DiscountTransaction = Parameters<typeof convertTransactions>[0][number];
+
+  function createTransaction(overrides: Partial<DiscountTransaction> = {}): DiscountTransaction {
+    return {
+      OperationNumber: 111,
+      OperationDate: '20260115',
+      ValueDate: '20260116',
+      OperationAmount: -250.75,
+      OperationDescriptionToDisplay: 'רכישה',
+      ...overrides,
+    };
+  }
+
+  const optionsWithRawTransaction: ScraperOptions = {
+    companyId: CompanyTypes.discount,
+    startDate: new Date('2026-01-01'),
+    includeRawTransaction: true,
+  };
+
+  test('maps amount, dates and description', () => {
+    const [transaction] = convertTransactions([createTransaction()], TransactionStatuses.Completed);
+
+    expect(transaction).toEqual({
+      type: TransactionTypes.Normal,
+      identifier: 111,
+      date: '2026-01-14T22:00:00.000Z',
+      processedDate: '2026-01-15T22:00:00.000Z',
+      originalAmount: -250.75,
+      originalCurrency: 'ILS',
+      chargedAmount: -250.75,
+      description: 'רכישה',
+      status: TransactionStatuses.Completed,
+    });
+    expect(transaction.rawTransaction).toBeUndefined();
+  });
+
+  test('uses the provided transaction status', () => {
+    const completed = convertTransactions([createTransaction()], TransactionStatuses.Completed);
+    const pending = convertTransactions([createTransaction()], TransactionStatuses.Pending);
+
+    expect(completed[0].status).toBe(TransactionStatuses.Completed);
+    expect(pending[0].status).toBe(TransactionStatuses.Pending);
+  });
+
+  test('includes a cleaned raw transaction only when requested', () => {
+    const [withoutRaw] = convertTransactions([createTransaction()], TransactionStatuses.Completed);
+    expect(withoutRaw.rawTransaction).toBeUndefined();
+
+    const [withRaw] = convertTransactions(
+      [createTransaction()],
+      TransactionStatuses.Completed,
+      optionsWithRawTransaction,
+    );
+    expect(withRaw.rawTransaction).toEqual({
+      OperationNumber: 111,
+      OperationDate: '20260115',
+      ValueDate: '20260116',
+      OperationAmount: -250.75,
+      OperationDescriptionToDisplay: 'רכישה',
+    });
   });
 });
