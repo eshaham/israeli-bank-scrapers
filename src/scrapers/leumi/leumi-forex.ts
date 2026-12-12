@@ -1,4 +1,4 @@
-import moment, { type Moment } from 'moment';
+import { ilMoment, type Moment } from '../../helpers/dates';
 import { type Page } from 'puppeteer';
 import { DOLLAR_CURRENCY, EURO_CURRENCY, SHEKEL_CURRENCY } from '../../constants';
 import { getDebug } from '../../helpers/debug';
@@ -113,7 +113,7 @@ export function getForeignTransactionAmount(debitCellText: string, creditCellTex
 }
 
 export function mapForeignTransaction(cells: string[], currency: string, options?: ScraperOptions): Transaction {
-  const date = moment(cells[FOREIGN_COLUMN_DATE], FOREIGN_DATE_FORMAT).milliseconds(0).toISOString();
+  const date = ilMoment(cells[FOREIGN_COLUMN_DATE], FOREIGN_DATE_FORMAT).milliseconds(0).toISOString();
   const amount = getForeignTransactionAmount(cells[FOREIGN_COLUMN_DEBIT], cells[FOREIGN_COLUMN_CREDIT]);
 
   const transaction: Transaction = {

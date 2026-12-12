@@ -1,4 +1,4 @@
-import moment, { type Moment } from 'moment';
+import { ilMoment, type Moment } from './dates';
 import { TransactionTypes, type Transaction } from '../transactions';
 
 function isNormalTransaction(txn: any): boolean {
@@ -26,7 +26,7 @@ export function fixInstallments(txns: Transaction[]): Transaction[] {
       isNonInitialInstallmentTransaction(clonedTxn) &&
       clonedTxn.installments
     ) {
-      const dateMoment = moment(clonedTxn.date);
+      const dateMoment = ilMoment(clonedTxn.date);
       const actualDateMoment = dateMoment.add(clonedTxn.installments.number - 1, 'month');
       clonedTxn.date = actualDateMoment.toISOString();
     }

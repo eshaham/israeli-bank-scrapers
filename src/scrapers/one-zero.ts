@@ -1,4 +1,4 @@
-import moment from 'moment/moment';
+import { ilMoment } from '../helpers/dates';
 import { getDebug } from '../helpers/debug';
 import { fetchGraphql, fetchPost } from '../helpers/fetch';
 import { getRawTransaction } from '../helpers/transactions';
@@ -325,9 +325,9 @@ export default class OneZeroScraper extends BaseScraper<ScraperSpecificCredentia
       return createGenericError('login() was not called');
     }
 
-    const defaultStartMoment = moment().subtract(1, 'years').add(1, 'day');
+    const defaultStartMoment = ilMoment().subtract(1, 'years').add(1, 'day');
     const startDate = this.options.startDate || defaultStartMoment.toDate();
-    const startMoment = moment.max(defaultStartMoment, moment(startDate));
+    const startMoment = ilMoment.max(defaultStartMoment, ilMoment(startDate));
 
     debug('Fetching account list');
     const result = await fetchGraphql<{ customer: Customer[] }>(

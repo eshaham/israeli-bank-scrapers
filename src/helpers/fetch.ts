@@ -1,6 +1,9 @@
 import { type Page } from 'puppeteer';
+import { TimeoutError } from './waiting';
 
 const JSON_CONTENT_TYPE = 'application/json';
+
+export const DEFAULT_FETCH_TIMEOUT = 60000;
 
 function getJsonHeaders() {
   return {
@@ -17,36 +20,74 @@ function assertAutomationNotBlocked(status: number, responseText: string | null,
   }
 }
 
-export async function fetchGet<TResult>(url: string, extraHeaders: Record<string, any>): Promise<TResult> {
-  let headers = getJsonHeaders();
-  if (extraHeaders) {
-    headers = Object.assign(headers, extraHeaders);
-  }
-  const request = {
-    method: 'GET',
-    headers,
-  };
-  const fetchResult = await fetch(url, request);
+function isTimeoutError(error: unknown): boolean {
+  return error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
+}
 
-  if (fetchResult.status !== 200) {
-    throw new Error(`sending a request to the institute server returned with status code ${fetchResult.status}`);
+async function fetchWithTimeout(url: string, request: RequestInit, timeout: number): Promise<Response> {
+  const signal = timeout > 0 ? AbortSignal.timeout(timeout) : undefined;
+
+  try {
+    return await fetch(url, signal ? { ...request, signal } : request);
+  } catch (error) {
+    if (isTimeoutError(error)) {
+      throw new TimeoutError(`Request to ${url} timed out after ${timeout}ms`);
+    }
+    throw error;
+  }
+}
+
+async function readJsonResponse<TResult>(url: string, response: Response, timeout: number): Promise<TResult> {
+  let responseText: string;
+
+  try {
+    responseText = await response.text();
+  } catch (error) {
+    if (isTimeoutError(error)) {
+      throw new TimeoutError(`Request to ${url} timed out after ${timeout}ms`);
+    }
+    throw error;
   }
 
-  return fetchResult.json();
+  if (!response.ok) {
+    assertAutomationNotBlocked(response.status, responseText, url);
+    throw new Error(`Request to ${url} failed with status ${response.status}`);
+  }
+
+  if (response.status === 204 || responseText.trim() === '') {
+    throw new Error(`Request to ${url} returned an empty response with status ${response.status}`);
+  }
+
+  try {
+    return JSON.parse(responseText) as TResult;
+  } catch {
+    throw new Error(`Failed to parse JSON response from ${url} with status ${response.status}`);
+  }
+}
+
+export async function fetchGet<TResult>(
+  url: string,
+  extraHeaders: Record<string, any>,
+  timeout = DEFAULT_FETCH_TIMEOUT,
+): Promise<TResult> {
+  const headers = { ...getJsonHeaders(), ...extraHeaders };
+  const response = await fetchWithTimeout(url, { method: 'GET', headers }, timeout);
+  return readJsonResponse<TResult>(url, response, timeout);
 }
 
 export async function fetchPost<TResult = any>(
   url: string,
   data: Record<string, any>,
   extraHeaders: Record<string, any> = {},
+  timeout = DEFAULT_FETCH_TIMEOUT,
 ): Promise<TResult> {
   const request = {
     method: 'POST',
     headers: { ...getJsonHeaders(), ...extraHeaders },
     body: JSON.stringify(data),
   };
-  const result = await fetch(url, request);
-  return result.json();
+  const response = await fetchWithTimeout(url, request, timeout);
+  return readJsonResponse<TResult>(url, response, timeout);
 }
 
 export async function fetchGraphql<TResult>(
@@ -54,33 +95,98 @@ export async function fetchGraphql<TResult>(
   query: string,
   variables: Record<string, unknown> = {},
   extraHeaders: Record<string, any> = {},
+  timeout = DEFAULT_FETCH_TIMEOUT,
 ): Promise<TResult> {
-  const result = await fetchPost(url, { operationName: null, query, variables }, extraHeaders);
+  const result = await fetchPost<{ data?: TResult; errors?: Array<{ message: string }> }>(
+    url,
+    { operationName: null, query, variables },
+    extraHeaders,
+    timeout,
+  );
+
   if (result.errors?.length) {
     throw new Error(result.errors[0].message);
   }
-  return result.data as Promise<TResult>;
+
+  if (result.data === undefined) {
+    throw new Error(`GraphQL request to ${url} returned no data`);
+  }
+
+  return result.data;
+}
+
+const WITHIN_PAGE_TIMEOUT_STATUS = -1;
+
+type WithinPageRequestOptions = {
+  url: string;
+  method: 'GET' | 'POST';
+  body?: string;
+  headers?: Record<string, any>;
+  timeout: number;
+};
+
+export async function fetchWithinPageRequest({
+  url,
+  method,
+  body,
+  headers,
+  timeout,
+}: WithinPageRequestOptions): Promise<[string | null, number]> {
+  let timedOut = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let response: Response | undefined;
+  const abortController = timeout > 0 ? new AbortController() : undefined;
+
+  if (abortController) {
+    timer = setTimeout(() => {
+      timedOut = true;
+      abortController.abort();
+    }, timeout);
+  }
+
+  try {
+    response = await fetch(url, {
+      method,
+      credentials: 'include',
+      body,
+      headers,
+      signal: abortController?.signal,
+    });
+    if (response.status === 204) {
+      return [null, response.status];
+    }
+    return [await response.text(), response.status];
+  } catch (e) {
+    if (timedOut) {
+      return [null, -1];
+    }
+
+    if (method === 'GET') {
+      throw new Error(
+        `fetchGetWithinPage error: ${e instanceof Error ? `${e.message}\n${e.stack}` : String(e)}, url: ${url}, status: ${response?.status}`,
+      );
+    }
+
+    throw e;
+  } finally {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
+  }
 }
 
 export async function fetchGetWithinPage<TResult>(
   page: Page,
   url: string,
   ignoreErrors = false,
+  timeout = DEFAULT_FETCH_TIMEOUT,
 ): Promise<TResult | null> {
-  const [result, status] = await page.evaluate(async innerUrl => {
-    let response: Response | undefined;
-    try {
-      response = await fetch(innerUrl, { credentials: 'include' });
-      if (response.status === 204) {
-        return [null, response.status] as const;
-      }
-      return [await response.text(), response.status] as const;
-    } catch (e) {
-      throw new Error(
-        `fetchGetWithinPage error: ${e instanceof Error ? `${e.message}\n${e.stack}` : String(e)}, url: ${innerUrl}, status: ${response?.status}`,
-      );
-    }
-  }, url);
+  const request: WithinPageRequestOptions = { url, method: 'GET', timeout };
+  const [result, status] = await page.evaluate(fetchWithinPageRequest, request);
+
+  if (status === WITHIN_PAGE_TIMEOUT_STATUS) {
+    throw new TimeoutError(`Request to ${url} timed out after ${timeout}ms`);
+  }
 
   if (!ignoreErrors) {
     assertAutomationNotBlocked(status, result, url);
@@ -106,28 +212,20 @@ export async function fetchPostWithinPage<TResult>(
   data: Record<string, any>,
   extraHeaders: Record<string, any> = {},
   ignoreErrors = false,
+  timeout = DEFAULT_FETCH_TIMEOUT,
 ): Promise<TResult | null> {
-  const [resultText, status] = await page.evaluate(
-    async (innerUrl: string, innerData: Record<string, any>, innerExtraHeaders: Record<string, any>) => {
-      const response = await fetch(innerUrl, {
-        method: 'POST',
-        body: JSON.stringify(innerData),
-        credentials: 'include',
-
-        headers: Object.assign(
-          { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
-          innerExtraHeaders,
-        ),
-      });
-      if (response.status === 204) {
-        return [null, response.status] as const;
-      }
-      return [await response.text(), response.status] as const;
-    },
+  const request: WithinPageRequestOptions = {
     url,
-    data,
-    extraHeaders,
-  );
+    method: 'POST',
+    body: JSON.stringify(data),
+    headers: Object.assign({ 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' }, extraHeaders),
+    timeout,
+  };
+  const [resultText, status] = await page.evaluate(fetchWithinPageRequest, request);
+
+  if (status === WITHIN_PAGE_TIMEOUT_STATUS) {
+    throw new TimeoutError(`Request to ${url} timed out after ${timeout}ms`);
+  }
 
   if (!ignoreErrors) {
     assertAutomationNotBlocked(status, resultText, url);

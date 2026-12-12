@@ -1,4 +1,4 @@
-import moment, { type Moment } from 'moment';
+import { ilMoment, type Moment } from '../helpers/dates';
 import { type Frame, type Page } from 'puppeteer';
 import { SHEKEL_CURRENCY, SHEKEL_CURRENCY_SYMBOL } from '../constants';
 import {
@@ -81,7 +81,7 @@ function getTxnAmount(txn: ScrapedTransaction) {
 
 function convertTransactions(txns: ScrapedTransaction[], options?: ScraperOptions): Transaction[] {
   return txns.map((txn): Transaction => {
-    const convertedDate = moment(txn.date, DATE_FORMAT).toISOString();
+    const convertedDate = ilMoment(txn.date, DATE_FORMAT).toISOString();
     const convertedAmount = getTxnAmount(txn);
     const result: Transaction = {
       type: TransactionTypes.Normal,
@@ -525,10 +525,10 @@ class BeinleumiGroupBaseScraper extends BaseScraperWithBrowser<ScraperSpecificCr
   }
 
   async fetchData() {
-    const defaultStartMoment = moment().subtract(1, 'years').add(1, 'day');
-    const startMomentLimit = moment({ year: 1600 });
+    const defaultStartMoment = ilMoment().subtract(1, 'years').add(1, 'day');
+    const startMomentLimit = ilMoment({ year: 1600 });
     const startDate = this.options.startDate || defaultStartMoment.toDate();
-    const startMoment = moment.max(startMomentLimit, moment(startDate));
+    const startMoment = ilMoment.max(startMomentLimit, ilMoment(startDate));
 
     await this.navigateTo(this.TRANSACTIONS_URL);
 
