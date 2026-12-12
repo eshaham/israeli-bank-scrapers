@@ -1,4 +1,4 @@
-import moment from 'moment';
+import { ilMoment } from '../helpers/dates';
 import { type Page } from 'puppeteer';
 import { randomUUID } from 'crypto';
 import { getDebug } from '../helpers/debug';
@@ -65,7 +65,7 @@ type BalanceAndCreditLimit = {
   withdrawalBalance: number;
 };
 
-function convertTransactions(txns: ScrapedTransaction[], options?: ScraperOptions): Transaction[] {
+export function convertTransactions(txns: ScrapedTransaction[], options?: ScraperOptions): Transaction[] {
   return txns.map(txn => {
     const isOutbound = txn.eventActivityTypeCode === 2;
 
@@ -97,8 +97,8 @@ function convertTransactions(txns: ScrapedTransaction[], options?: ScraperOption
     const result: Transaction = {
       type: TransactionTypes.Normal,
       identifier: txn.referenceNumber,
-      date: moment(txn.eventDate, DATE_FORMAT).toISOString(),
-      processedDate: moment(txn.valueDate, DATE_FORMAT).toISOString(),
+      date: ilMoment(txn.eventDate, DATE_FORMAT).toISOString(),
+      processedDate: ilMoment(txn.valueDate, DATE_FORMAT).toISOString(),
       originalAmount: isOutbound ? -txn.eventAmount : txn.eventAmount,
       originalCurrency: 'ILS',
       chargedAmount: isOutbound ? -txn.eventAmount : txn.eventAmount,
@@ -214,13 +214,13 @@ async function fetchAccountData(page: Page, baseUrl: string, options: ScraperOpt
     accountsInfo.length,
   );
 
-  const defaultStartMoment = moment().subtract(1, 'years').add(1, 'day');
+  const defaultStartMoment = ilMoment().subtract(1, 'years').add(1, 'day');
   const startDate = options.startDate || defaultStartMoment.toDate();
-  const startMoment = moment.max(defaultStartMoment, moment(startDate));
+  const startMoment = ilMoment.max(defaultStartMoment, ilMoment(startDate));
   const { additionalTransactionInformation } = options;
 
   const startDateStr = startMoment.format(DATE_FORMAT);
-  const endDateStr = moment().format(DATE_FORMAT);
+  const endDateStr = ilMoment().format(DATE_FORMAT);
 
   const accounts: TransactionsAccount[] = [];
 

@@ -1,4 +1,4 @@
-import moment from 'moment';
+import { ilMoment } from '../helpers/dates';
 import { type Page } from 'puppeteer';
 import {
   DOLLAR_CURRENCY,
@@ -59,7 +59,7 @@ function convertTransactions(txns: ScrapedTransaction[], options?: ScraperOption
   debug(`convert ${txns.length} raw transactions to official Transaction structure`);
   return txns.map(txn => {
     const chargedAmountTuple = getAmountData(txn.chargedAmount || '');
-    const txnProcessedDate = moment(txn.date, DATE_FORMAT);
+    const txnProcessedDate = ilMoment(txn.date, DATE_FORMAT);
 
     const result: Transaction = {
       type: TransactionTypes.Normal,
@@ -86,9 +86,9 @@ function convertTransactions(txns: ScrapedTransaction[], options?: ScraperOption
 async function fetchTransactions(page: Page, options: ScraperOptions) {
   await page.goto(CARD_URL);
   await waitUntilElementFound(page, '.react-loading.hide', false);
-  const defaultStartMoment = moment().subtract(1, 'years');
+  const defaultStartMoment = ilMoment().subtract(1, 'years');
   const startDate = options.startDate || defaultStartMoment.toDate();
-  const startMoment = moment.max(defaultStartMoment, moment(startDate));
+  const startMoment = ilMoment.max(defaultStartMoment, ilMoment(startDate));
 
   const accountNumber = await pageEval(page, '.wallet-details div:nth-of-type(2)', null, element => {
     return (element as any).innerText.replace('מספר כרטיס ', '');

@@ -1,0 +1,158 @@
+name: CI
+
+on:
+  push:
+    branches: [master, next, next-major, hotfix, beta, alpha]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Test ${{ matrix.os }} / Node ${{ matrix.node }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            node: 22
+          - os: ubuntu-latest
+            node: 24
+          - os: windows-latest
+            node: 22
+          - os: macos-latest
+            node: 22
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+
+      - name: Install dependencies
+        env:
+          PUPPETEER_SKIP_DOWNLOAD: 'true'
+        run: npm ci
+
+      - name: Type check
+        run: npm run type-check
+
+      - name: Lint and formatting
+        run: npm run lint
+
+      - name: Tests with coverage
+        run: npm run test:coverage
+
+      - name: Build
+        run: npm run build
+
+  timezone:
+    name: Timezone isolation
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        env:
+          PUPPETEER_SKIP_DOWNLOAD: 'true'
+        run: npm ci
+
+      - name: Date tests (UTC)
+        run: npx cross-env TZ=UTC npm test -- --runInBand helpers/dates.test.ts
+
+      - name: Date tests (America/New_York)
+        run: npx cross-env TZ=America/New_York npm test -- --runInBand helpers/dates.test.ts
+
+      - name: Date tests (Asia/Jerusalem)
+        run: npx cross-env TZ=Asia/Jerusalem npm test -- --runInBand helpers/dates.test.ts
+
+  package-smoke:
+    name: Package smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        env:
+          PUPPETEER_SKIP_DOWNLOAD: 'true'
+        run: npm ci
+
+      - name: Build
+        run: npm run build
+
+      - name: Pack
+        run: npm pack
+
+      - name: Install and require the packed package
+        run: |
+          set -euo pipefail
+          smoke_dir="$(mktemp -d)"
+          cd "$smoke_dir"
+          npm init -y >/dev/null
+          npm install --ignore-scripts "$GITHUB_WORKSPACE"/*.tgz
+          node -e "const pkg = require('israeli-bank-scrapers'); const browser = pkg.getBrowserConfig(); if (typeof pkg.createScraper !== 'function' || typeof pkg.getBrowserConfig !== 'function' || browser.browser !== 'chrome' || !/^\\d+\\.\\d+\\.\\d+\\.\\d+$/.test(browser.version)) { throw new Error('Invalid public exports or browser config'); }"
+
+  core-smoke:
+    name: Core package smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    env:
+      PUPPETEER_SKIP_DOWNLOAD: 'true'
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Prepare and build the core variation
+        run: npm run prepare:core
+
+      - name: Pack the core variation
+        run: npm pack
+
+      - name: Install and require the packed core package
+        run: |
+          set -euo pipefail
+          smoke_dir="$(mktemp -d)"
+          cd "$smoke_dir"
+          npm init -y >/dev/null
+          npm install --ignore-scripts "$GITHUB_WORKSPACE"/*.tgz
+          node -e "const pkg = require('israeli-bank-scrapers-core'); const browser = pkg.getBrowserConfig(); if (typeof pkg.createScraper !== 'function' || typeof pkg.getBrowserConfig !== 'function' || browser.browser !== 'chrome' || !/^\\d+\\.\\d+\\.\\d+\\.\\d+$/.test(browser.version)) { throw new Error('Invalid core public exports or browser config'); }"

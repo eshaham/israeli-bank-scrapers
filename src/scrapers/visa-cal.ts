@@ -1,4 +1,4 @@
-import moment from 'moment';
+import { ilMoment, type Moment } from '../helpers/dates';
 import { type HTTPRequest, type Frame, type Page } from 'puppeteer';
 import { getDebug } from '../helpers/debug';
 import { clickButton, elementPresentOnPage, pageEval, waitUntilElementFound } from '../helpers/elements-interactions';
@@ -378,7 +378,7 @@ function convertParsedDataToTransactions(
         }
       : undefined;
 
-    const date = moment(transaction.trnPurchaseDate);
+    const date = ilMoment(transaction.trnPurchaseDate);
 
     const chargedAmount = (isPending(transaction) ? transaction.trnAmt : transaction.amtBeforeConvAndIndex) * -1;
     const originalAmount = transaction.trnAmt * (transaction.trnTypeCode === TrnTypeCode.credit ? 1 : -1);
@@ -518,7 +518,7 @@ class VisaCalScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> 
 
   private async fetchCardData(
     card: { cardUniqueId: string; last4Digits: string },
-    startMoment: moment.Moment,
+    startMoment: Moment,
     startDate: Date,
     futureMonthsToScrape: number,
     Authorization: string,
@@ -574,7 +574,7 @@ class VisaCalScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> 
 
     const balanceDate: string | null | undefined = frame?.nextDebitDate ?? accountGroup?.nextTotalDebitDateForAccount;
 
-    const finalMonthToFetchMoment = moment().add(futureMonthsToScrape, 'month');
+    const finalMonthToFetchMoment = ilMoment().add(futureMonthsToScrape, 'month');
     const months = finalMonthToFetchMoment.diff(startMoment, 'months');
     const allMonthsData: CardTransactionDetails[] = [];
 
@@ -629,7 +629,7 @@ class VisaCalScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> 
     debug('filter out old transactions');
     const txns =
       (this.options.outputData?.enableTransactionsFilterByDate ?? true)
-        ? filterOldTransactions(transactions, moment(startDate), this.options.combineInstallments || false)
+        ? filterOldTransactions(transactions, ilMoment(startDate), this.options.combineInstallments || false)
         : transactions;
 
     const balanceAmount = getBalanceAmount(frame, accountGroup);
@@ -647,9 +647,9 @@ class VisaCalScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> 
   }
 
   async fetchData(): Promise<ScraperScrapingResult> {
-    const defaultStartMoment = moment().subtract(1, 'years').subtract(6, 'months').add(1, 'day');
+    const defaultStartMoment = ilMoment().subtract(1, 'years').subtract(6, 'months').add(1, 'day');
     const startDate = this.options.startDate || defaultStartMoment.toDate();
-    const startMoment = moment.max(defaultStartMoment, moment(startDate));
+    const startMoment = ilMoment.max(defaultStartMoment, ilMoment(startDate));
     debug(`fetch transactions starting ${startMoment.format()}`);
 
     const [cards, xSiteId, Authorization] = await Promise.all([
