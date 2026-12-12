@@ -1,4 +1,4 @@
-import moment from 'moment';
+import { ilMoment } from '../../helpers/dates';
 import { type ScraperOptions } from '../interface';
 import {
   getForeignTransactionAmount,
@@ -104,7 +104,7 @@ describe('mapForeignTransaction', () => {
 
     // Compared against moment's own parsing (rather than a hardcoded ISO string) so the
     // assertion does not depend on the machine's local timezone.
-    const expectedDate = moment('18/06/26', 'DD/MM/YY').milliseconds(0).toISOString();
+    const expectedDate = ilMoment('18/06/26', 'DD/MM/YY').milliseconds(0).toISOString();
     expect(transaction.date).toBe(expectedDate);
   });
 

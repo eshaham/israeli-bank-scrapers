@@ -1,4 +1,4 @@
-import moment, { type Moment } from 'moment';
+import { ilMoment, type Moment } from '../helpers/dates';
 import { type Page } from 'puppeteer';
 import { ALT_SHEKEL_CURRENCY, SHEKEL_CURRENCY, SHEKEL_CURRENCY_KEYWORD } from '../constants';
 import { ScraperProgressTypes } from '../definitions';
@@ -141,7 +141,7 @@ export function parseCardListBalances(pageText: string): Map<string, ScrapedCard
 
     const balance = Number(balanceMatch[1].replace(/,/g, ''));
     const cardFrame = Number(balanceMatch[2].replace(/,/g, ''));
-    const balanceDate = moment(balanceMatch[3].replace(/[.-]/g, '/'), DATE_FORMAT, true);
+    const balanceDate = ilMoment(balanceMatch[3].replace(/[.-]/g, '/'), DATE_FORMAT, true);
     if (!Number.isFinite(balance) || !Number.isFinite(cardFrame) || !balanceDate.isValid()) {
       return;
     }
@@ -171,7 +171,7 @@ export function parseCardListBalances(pageText: string): Map<string, ScrapedCard
     // Some active cards omit the date from their own block but share one page-level billing date.
     const balanceDateValue =
       cardBalanceDateValue ?? (canUseFallbackBalanceDate ? fallbackIsracardBalanceDate : undefined);
-    const balanceDate = balanceDateValue ? moment(balanceDateValue.replace(/[.-]/g, '/'), 'DD/MM', true) : undefined;
+    const balanceDate = balanceDateValue ? ilMoment(balanceDateValue.replace(/[.-]/g, '/'), 'DD/MM', true) : undefined;
     if (!Number.isFinite(cardFrame) || !Number.isFinite(remainingCredit) || (balanceDate && !balanceDate.isValid())) {
       continue;
     }
@@ -214,7 +214,7 @@ async function fetchAccounts(page: Page, servicesUrl: string, monthMoment: Momen
         return {
           index: parseInt(cardCharge.cardIndex, 10),
           accountNumber: cardCharge.cardNumber,
-          processedDate: moment(cardCharge.billingDate, DATE_FORMAT).toISOString(),
+          processedDate: ilMoment(cardCharge.billingDate, DATE_FORMAT).toISOString(),
         };
       });
     }
@@ -273,10 +273,10 @@ function convertTransactions(
   return filteredTxns.map(txn => {
     const isOutbound = txn.dealSumOutbound;
     const txnDateStr = isOutbound ? txn.fullPurchaseDateOutbound : txn.fullPurchaseDate;
-    const txnMoment = moment(txnDateStr, DATE_FORMAT);
+    const txnMoment = ilMoment(txnDateStr, DATE_FORMAT);
 
     const currentProcessedDate = txn.fullPaymentDate
-      ? moment(txn.fullPaymentDate, DATE_FORMAT).toISOString()
+      ? ilMoment(txn.fullPaymentDate, DATE_FORMAT).toISOString()
       : processedDate;
     const result: Transaction = {
       type: getTransactionType(txn),
@@ -405,7 +405,7 @@ async function getExtraScrapAccount(
   page: Page,
   options: CompanyServiceOptions,
   accountMap: ScrapedAccountsWithIndex,
-  month: moment.Moment,
+  month: Moment,
 ): Promise<ScrapedAccountsWithIndex> {
   const accounts: ScrapedAccountsWithIndex[string][] = [];
   for (const account of Object.values(accountMap)) {
@@ -433,7 +433,7 @@ async function getAdditionalTransactionInformation(
   accountsWithIndex: ScrapedAccountsWithIndex[],
   page: Page,
   options: CompanyServiceOptions,
-  allMonths: moment.Moment[],
+  allMonths: Moment[],
 ): Promise<ScrapedAccountsWithIndex[]> {
   if (
     !scraperOptions.additionalTransactionInformation ||
@@ -617,9 +617,9 @@ class IsracardAmexBaseScraper extends BaseScraperWithBrowser<ScraperSpecificCred
   }
 
   async fetchData() {
-    const defaultStartMoment = moment().subtract(1, 'years');
+    const defaultStartMoment = ilMoment().subtract(1, 'years');
     const startDate = this.options.startDate || defaultStartMoment.toDate();
-    const startMoment = moment.max(defaultStartMoment, moment(startDate));
+    const startMoment = ilMoment.max(defaultStartMoment, ilMoment(startDate));
 
     return fetchAllTransactions(
       this.page,

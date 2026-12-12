@@ -6,7 +6,7 @@ import BeinleumiScraper from './beinleumi';
 import BeyahadBishvilhaScraper from './beyahad-bishvilha';
 import DiscountScraper from './discount';
 import HapoalimScraper from './hapoalim';
-import { type Scraper, type ScraperCredentials, type ScraperOptions } from './interface';
+import { type CompanyCredentials, type Scraper, type ScraperCredentials, type ScraperOptions } from './interface';
 import IsracardScraper from './isracard';
 import LeumiScraper from './leumi/leumi';
 import MassadScraper from './massad';
@@ -20,6 +20,10 @@ import UnionBankScraper from './union-bank';
 import VisaCalScraper from './visa-cal';
 import YahavScraper from './yahav';
 
+export default function createScraper<TCompany extends CompanyTypes>(
+  options: ScraperOptions<TCompany>,
+): Scraper<CompanyCredentials[TCompany]>;
+export default function createScraper(options: ScraperOptions): Scraper<ScraperCredentials>;
 export default function createScraper(options: ScraperOptions): Scraper<ScraperCredentials> {
   switch (options.companyId) {
     case CompanyTypes.hapoalim:

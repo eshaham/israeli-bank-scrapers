@@ -1,4 +1,4 @@
-import moment, { type Moment } from 'moment';
+import { ilMoment, type Moment } from '../helpers/dates';
 import { type Page } from 'puppeteer';
 import { SHEKEL_CURRENCY } from '../constants';
 import {
@@ -76,7 +76,7 @@ type TransactionsTr = { id: string; innerDivs: string[] };
 
 function convertTransactions(txns: ScrapedTransaction[], options?: ScraperOptions): Transaction[] {
   return txns.map(txn => {
-    const convertedDate = moment(txn.date, DATE_FORMAT).toISOString();
+    const convertedDate = ilMoment(txn.date, DATE_FORMAT).toISOString();
     const convertedAmount = getTxnAmount(txn);
     const result: Transaction = {
       type: TransactionTypes.Normal,
@@ -153,7 +153,7 @@ async function searchByDates(page: Page, startDate: Moment) {
   // Read the input value (set by ng-value/textToDateFilter, always DD/MM/YYYY) to determine which
   // month the calendar opened on — avoids parsing the header text which renders in the account's locale.
   const inputValue = await page.$eval(`${FROM_PICKER} .date-picker-input`, el => (el as HTMLInputElement).value);
-  const displayedMoment = moment(inputValue, 'DD/MM/YYYY');
+  const displayedMoment = ilMoment(inputValue, 'DD/MM/YYYY');
   const monthsToGoBack =
     (displayedMoment.year() - startDate.year()) * 12 + (displayedMoment.month() - startDate.month());
   for (let i = 0; i < monthsToGoBack; i += 1) {
@@ -296,9 +296,9 @@ class YahavScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> {
   async fetchData() {
     await waitUntilElementFound(this.page, ACCOUNT_DETAILS_SELECTOR, true);
 
-    const defaultStartMoment = moment().subtract(3, 'months').add(1, 'day');
+    const defaultStartMoment = ilMoment().subtract(3, 'months').add(1, 'day');
     const startDate = this.options.startDate || defaultStartMoment.toDate();
-    const startMoment = moment.min(moment.max(defaultStartMoment, moment(startDate)), moment());
+    const startMoment = ilMoment.min(ilMoment.max(defaultStartMoment, ilMoment(startDate)), ilMoment());
 
     const accounts = await fetchAccounts(this.page, startMoment, this.options);
 

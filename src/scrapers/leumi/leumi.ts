@@ -1,4 +1,4 @@
-import moment, { type Moment } from 'moment';
+import { ilMoment, type Moment } from '../../helpers/dates';
 import { type Page } from 'puppeteer';
 import { SHEKEL_CURRENCY } from '../../constants';
 import { getDebug } from '../../helpers/debug';
@@ -116,7 +116,7 @@ function extractTransactionsFromPage(
   }
 
   const result: Transaction[] = transactions.map(rawTransaction => {
-    const date = moment(rawTransaction.DateUTC).milliseconds(0).toISOString();
+    const date = ilMoment(rawTransaction.DateUTC).milliseconds(0).toISOString();
     const newTransaction: Transaction = {
       status,
       type: TransactionTypes.Normal,
@@ -350,10 +350,10 @@ class LeumiScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> {
   }
 
   async fetchData(): Promise<ScraperScrapingResult> {
-    const minimumStartMoment = moment().subtract(3, 'years').add(1, 'day');
-    const defaultStartMoment = moment().subtract(1, 'years').add(1, 'day');
+    const minimumStartMoment = ilMoment().subtract(3, 'years').add(1, 'day');
+    const defaultStartMoment = ilMoment().subtract(1, 'years').add(1, 'day');
     const startDate = this.options.startDate || defaultStartMoment.toDate();
-    const startMoment = moment.max(minimumStartMoment, moment(startDate));
+    const startMoment = ilMoment.max(minimumStartMoment, ilMoment(startDate));
 
     const accounts = await fetchRegularAccounts(this, this.page, startMoment, this.options);
     const savingsAccounts = await fetchSavingsAccounts(this.page, accounts);

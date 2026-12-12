@@ -1,4 +1,4 @@
-import moment from 'moment';
+import { ilMoment } from '../helpers/dates';
 import { type Page } from 'puppeteer';
 import { waitUntilElementFound } from '../helpers/elements-interactions';
 import { fetchGetWithinPage } from '../helpers/fetch';
@@ -58,8 +58,8 @@ function convertTransactions(
     const result: Transaction = {
       type: TransactionTypes.Normal,
       identifier: txn.OperationNumber,
-      date: moment(txn.OperationDate, DATE_FORMAT).toISOString(),
-      processedDate: moment(txn.ValueDate, DATE_FORMAT).toISOString(),
+      date: ilMoment(txn.OperationDate, DATE_FORMAT).toISOString(),
+      processedDate: ilMoment(txn.ValueDate, DATE_FORMAT).toISOString(),
       originalAmount: txn.OperationAmount,
       originalCurrency: 'ILS',
       chargedAmount: txn.OperationAmount,
@@ -89,9 +89,9 @@ async function fetchAccountData(page: Page, options: ScraperOptions): Promise<Sc
     };
   }
 
-  const defaultStartMoment = moment().subtract(1, 'years').add(2, 'day');
+  const defaultStartMoment = ilMoment().subtract(1, 'years').add(2, 'day');
   const startDate = options.startDate || defaultStartMoment.toDate();
-  const startMoment = moment.max(defaultStartMoment, moment(startDate));
+  const startMoment = ilMoment.max(defaultStartMoment, ilMoment(startDate));
 
   const startDateStr = startMoment.format(DATE_FORMAT);
 
