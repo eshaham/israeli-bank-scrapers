@@ -1,0 +1,69 @@
+name: Bug report
+description: Report a scraper or library bug that is not a security vulnerability
+title: 'fix: '
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. Do **not** include real credentials, OTP codes, tokens, account
+        numbers, or unredacted screenshots. For security issues, use SECURITY.md instead.
+  - type: input
+    id: package
+    attributes:
+      label: Affected package and version
+      placeholder: israeli-bank-scrapers 1.0.4
+    validations:
+      required: true
+  - type: input
+    id: scraper
+    attributes:
+      label: Company or scraper
+      placeholder: hapoalim / visaCal / shared infrastructure
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the actual behavior and the expected behavior.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Use synthetic credentials and remove personal data from snippets.
+      placeholder: |
+        1. Create a scraper with ...
+        2. Call scrape with ...
+        3. Observe ...
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Sanitized logs or error output
+      render: shell
+    validations:
+      required: false
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      placeholder: |
+        Node version:
+        OS:
+        Package manager:
+        Browser / executablePath:
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I have removed credentials, tokens, account numbers, and personal data from this report.
+          required: true
+        - label: I searched existing issues and pull requests for the same problem.
+          required: true

@@ -1,21 +1,35 @@
 import fs from 'fs';
 import { Parser } from '@json2csv/plainjs';
-import moment from 'moment';
+import { ilMoment } from '../helpers/dates';
 import path from 'path';
 import { type TransactionsAccount } from '../transactions';
 
 let testsConfig: Record<string, any>;
 let configurationLoaded = false;
 
-const MISSING_ERROR_MESSAGE =
-  'Missing test environment configuration. To troubleshoot this issue open CONTRIBUTING.md file and read the "F.A.Q regarding the tests" section.';
+export function getDefaultTestsConfig() {
+  const startDate = new Date();
+  startDate.setMonth(startDate.getMonth() - 1);
+
+  return {
+    options: {
+      startDate,
+      combineInstallments: false,
+      showBrowser: false,
+      verbose: false,
+      args: [],
+    },
+    credentials: {},
+    companyAPI: {
+      enabled: false,
+      excelFilesDist: '',
+      invalidPassword: false,
+    },
+  };
+}
 
 export function getTestsConfig() {
   if (configurationLoaded) {
-    if (!testsConfig) {
-      throw new Error(MISSING_ERROR_MESSAGE);
-    }
-
     return testsConfig;
   }
 
@@ -36,8 +50,11 @@ export function getTestsConfig() {
     testsConfig = require(configPath);
     return testsConfig;
   } catch (e) {
-    console.error(e);
-    throw new Error(MISSING_ERROR_MESSAGE);
+    if ((e as NodeJS.ErrnoException).code !== 'MODULE_NOT_FOUND') {
+      throw new Error(`failed to load test configuration '${(e as Error).message}'`);
+    }
+    testsConfig = getDefaultTestsConfig();
+    return testsConfig;
   }
 }
 
@@ -45,10 +62,7 @@ export function maybeTestCompanyAPI(scraperId: string, filter?: (config: any) =>
   if (!configurationLoaded) {
     getTestsConfig();
   }
-  return testsConfig &&
-    testsConfig.companyAPI.enabled &&
-    testsConfig.credentials[scraperId] &&
-    (!filter || filter(testsConfig))
+  return testsConfig?.companyAPI?.enabled && testsConfig.credentials?.[scraperId] && (!filter || filter(testsConfig))
     ? test
     : test.skip;
 }
@@ -61,7 +75,7 @@ export function exportTransactions(fileName: string, accounts: TransactionsAccou
   const config = getTestsConfig();
 
   if (
-    !config.companyAPI.enabled ||
+    !config.companyAPI?.enabled ||
     !config.companyAPI.excelFilesDist ||
     !fs.existsSync(config.companyAPI.excelFilesDist)
   ) {
@@ -80,8 +94,8 @@ export function exportTransactions(fileName: string, accounts: TransactionsAccou
           account: account.accountNumber,
           balance: `account balance: ${account.balance}`,
           ...txn,
-          date: moment(txn.date).format('DD/MM/YYYY'),
-          processedDate: moment(txn.processedDate).format('DD/MM/YYYY'),
+          date: ilMoment(txn.date).format('DD/MM/YYYY'),
+          processedDate: ilMoment(txn.processedDate).format('DD/MM/YYYY'),
         };
       }),
     ];

@@ -1,4 +1,4 @@
-import moment from 'moment';
+import { ilMoment } from '../helpers/dates';
 import { getDebug } from '../helpers/debug';
 import { waitUntilElementFound } from '../helpers/elements-interactions';
 import { fetchPostWithinPage } from '../helpers/fetch';
@@ -39,8 +39,8 @@ function variantToTransaction(variant: Variant, options?: ScraperOptions): Trans
   const result: Transaction = {
     type: TransactionTypes.Normal,
     identifier: variant.tTransactionID,
-    date: moment(variant.orderDate).format('YYYY-MM-DD'),
-    processedDate: moment(variant.orderDate).format('YYYY-MM-DD'),
+    date: ilMoment(variant.orderDate).format('YYYY-MM-DD'),
+    processedDate: ilMoment(variant.orderDate).format('YYYY-MM-DD'),
     originalAmount,
     originalCurrency: 'ILS',
     chargedAmount: originalAmount,
@@ -100,8 +100,8 @@ class BehatsdaaScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials
     }
 
     const body = {
-      FromDate: moment(this.options.startDate).format('YYYY-MM-DDTHH:mm:ss'),
-      ToDate: moment().format('YYYY-MM-DDTHH:mm:ss'),
+      FromDate: ilMoment(this.options.startDate).format('YYYY-MM-DDTHH:mm:ss'),
+      ToDate: ilMoment().format('YYYY-MM-DDTHH:mm:ss'),
       BenefitStatusId: null,
     };
 
