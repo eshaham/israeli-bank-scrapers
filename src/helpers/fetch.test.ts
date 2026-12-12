@@ -5,6 +5,7 @@ import {
   fetchGraphql,
   fetchPost,
   fetchPostWithinPage,
+  fetchWithinPageRequest,
 } from './fetch';
 import { TimeoutError } from './waiting';
 
@@ -255,6 +256,156 @@ describe('node fetch helpers', () => {
     const page = { evaluate: jest.fn().mockRejectedValue(new Error('evaluate failed')) };
 
     await expect(fetchPostWithinPage(page as any, 'https://api.test/resource', {})).rejects.toThrow('evaluate failed');
+  });
+
+  test('fetchGetWithinPage passes a timeout to the browser request', async () => {
+    const page = { evaluate: jest.fn().mockResolvedValue(['{"ok":true}', 200]) };
+
+    await fetchGetWithinPage(page as any, 'https://api.test/resource', false, 1234);
+    expect(page.evaluate).toHaveBeenCalledWith(fetchWithinPageRequest, {
+      url: 'https://api.test/resource',
+      method: 'GET',
+      timeout: 1234,
+    });
+
+    await fetchGetWithinPage(page as any, 'https://api.test/resource');
+    expect(page.evaluate).toHaveBeenLastCalledWith(fetchWithinPageRequest, {
+      url: 'https://api.test/resource',
+      method: 'GET',
+      timeout: DEFAULT_FETCH_TIMEOUT,
+    });
+  });
+
+  test('fetchPostWithinPage passes a timeout and request data to the browser request', async () => {
+    const page = { evaluate: jest.fn().mockResolvedValue(['{"id":7}', 200]) };
+
+    await fetchPostWithinPage(page as any, 'https://api.test/resource', { a: 1 }, { 'X-Custom': 'yes' }, false, 4321);
+    expect(page.evaluate).toHaveBeenCalledWith(fetchWithinPageRequest, {
+      url: 'https://api.test/resource',
+      method: 'POST',
+      body: '{"a":1}',
+      headers: expect.objectContaining({
+        'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+        'X-Custom': 'yes',
+      }),
+      timeout: 4321,
+    });
+  });
+
+  test('fetchGetWithinPage maps a browser timeout to TimeoutError', async () => {
+    const page = { evaluate: jest.fn().mockResolvedValue([null, -1]) };
+
+    await expect(fetchGetWithinPage(page as any, 'https://api.test/resource', false, 10)).rejects.toBeInstanceOf(
+      TimeoutError,
+    );
+    await expect(fetchGetWithinPage(page as any, 'https://api.test/resource', false, 10)).rejects.toThrow(
+      'Request to https://api.test/resource timed out after 10ms',
+    );
+  });
+
+  test('fetchPostWithinPage maps a browser timeout to TimeoutError', async () => {
+    const page = { evaluate: jest.fn().mockResolvedValue([null, -1]) };
+
+    await expect(fetchPostWithinPage(page as any, 'https://api.test/resource', { a: 1 })).rejects.toBeInstanceOf(
+      TimeoutError,
+    );
+    await expect(fetchPostWithinPage(page as any, 'https://api.test/resource', { a: 1 })).rejects.toThrow(
+      `Request to https://api.test/resource timed out after ${DEFAULT_FETCH_TIMEOUT}ms`,
+    );
+  });
+
+  test('ignoreErrors does not swallow browser timeouts', async () => {
+    const page = { evaluate: jest.fn().mockResolvedValue([null, -1]) };
+
+    await expect(fetchGetWithinPage(page as any, 'https://api.test/resource', true)).rejects.toBeInstanceOf(
+      TimeoutError,
+    );
+    await expect(fetchPostWithinPage(page as any, 'https://api.test/resource', {}, {}, true)).rejects.toBeInstanceOf(
+      TimeoutError,
+    );
+  });
+
+  test('browser request helper resolves a response and clears its timer', async () => {
+    jest.useFakeTimers();
+    try {
+      fetchMock.mockResolvedValue(createResponse({ body: '{"ok":true}' }));
+
+      const request = fetchWithinPageRequest({
+        url: 'https://api.test/resource',
+        method: 'GET',
+        timeout: DEFAULT_FETCH_TIMEOUT,
+      });
+      expect(jest.getTimerCount()).toBe(1);
+
+      await expect(request).resolves.toEqual(['{"ok":true}', 200]);
+      expect(jest.getTimerCount()).toBe(0);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test('browser request helper returns a timeout sentinel on abort and clears its timer', async () => {
+    jest.useFakeTimers();
+    try {
+      fetchMock.mockImplementation(
+        (_url: string, request: RequestInit) =>
+          new Promise((_resolve, reject) => {
+            request.signal?.addEventListener('abort', () => {
+              const abortError = new Error('The operation was aborted');
+              abortError.name = 'AbortError';
+              reject(abortError);
+            });
+          }),
+      );
+
+      const request = fetchWithinPageRequest({
+        url: 'https://api.test/resource',
+        method: 'GET',
+        timeout: 5000,
+      });
+      expect(jest.getTimerCount()).toBe(1);
+
+      await jest.advanceTimersByTimeAsync(5000);
+
+      await expect(request).resolves.toEqual([null, -1]);
+      expect(jest.getTimerCount()).toBe(0);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test('browser request helper propagates non-abort failures unchanged', async () => {
+    const networkError = new Error('ECONNRESET');
+    fetchMock.mockRejectedValue(networkError);
+
+    await expect(
+      fetchWithinPageRequest({ url: 'https://api.test/resource', method: 'POST', body: '{}', timeout: 20 }),
+    ).rejects.toBe(networkError);
+  });
+
+  test('browser request helper sends POST body and headers', async () => {
+    fetchMock.mockResolvedValue(createResponse({ body: '{"id":7}' }));
+
+    await fetchWithinPageRequest({
+      url: 'https://api.test/resource',
+      method: 'POST',
+      body: '{"a":1}',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8', 'X-Custom': 'yes' },
+      timeout: DEFAULT_FETCH_TIMEOUT,
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://api.test/resource',
+      expect.objectContaining({
+        method: 'POST',
+        credentials: 'include',
+        body: '{"a":1}',
+        headers: expect.objectContaining({
+          'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+          'X-Custom': 'yes',
+        }),
+      }),
+    );
   });
 
   test('does not include request headers or data in errors', async () => {
