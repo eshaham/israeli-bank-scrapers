@@ -67,9 +67,10 @@ export function createLoginFields(credentials: ScraperSpecificCredentials) {
   ];
 }
 
-function getAmountData(amountStr: string) {
+export function getAmountData(amountStr: string) {
   let amountStrCopy = amountStr.replace(SHEKEL_CURRENCY_SYMBOL, '');
   amountStrCopy = amountStrCopy.replaceAll(',', '');
+  amountStrCopy = amountStrCopy.replace(/\s+/g, '');
   return parseFloat(amountStrCopy);
 }
 
