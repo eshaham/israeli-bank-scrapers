@@ -2,11 +2,20 @@ name: Node CI
 
 on: [push, pull_request]
 
+permissions:
+  contents: read
+
+concurrency:
+  group: node-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     if: github.ref != 'refs/heads/master'
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macOS-latest]
     steps:
@@ -15,6 +24,7 @@ jobs:
       uses: actions/setup-node@v4
       with:
         node-version-file: .nvmrc
+        cache: npm
     - uses: browser-actions/setup-chrome@v1
     - name: npm install and test
       env:
