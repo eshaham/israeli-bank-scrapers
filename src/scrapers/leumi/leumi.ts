@@ -6,6 +6,7 @@ import { clickButton, fillInput, pageEvalAll, waitUntilElementFound } from '../.
 import { fetchGetWithinPage } from '../../helpers/fetch';
 import { getRawTransaction } from '../../helpers/transactions';
 import { waitForNavigation } from '../../helpers/navigation';
+import { xpathTextLiteral } from '../../helpers/xpath';
 import { TransactionStatuses, TransactionTypes, type Transaction, type TransactionsAccount } from '../../transactions';
 import { BaseScraperWithBrowser, LoginResults, type LoginOptions } from '../base-scraper-with-browser';
 import { type ScraperOptions, type ScraperScrapingResult } from '../interface';
@@ -284,7 +285,7 @@ async function fetchTransactions(
     if (accountsIds.length > 1) {
       // get list of accounts and check accountId
       await clickByXPath(page, 'xpath///*[contains(@class, "number") and contains(@class, "combo-inner")]');
-      await clickByXPath(page, `xpath///span[contains(text(), '${accountId}')]`);
+      await clickByXPath(page, `xpath///span[contains(text(), ${xpathTextLiteral(accountId)})]`);
     }
 
     accounts.push(await fetchTransactionsForAccount(page, startDate, removeSpecialCharacters(accountId), options));
