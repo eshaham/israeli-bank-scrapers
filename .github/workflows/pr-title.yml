@@ -4,15 +4,23 @@ on:
   pull_request:
     types: [opened, edited, synchronize, reopened]
 
+permissions:
+  contents: read
+
 jobs:
   validate:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - name: install commitlint
-        run: npm install -g @commitlint/cli @commitlint/config-angular
-      - name: config commitlint
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+
+      - name: Validate PR title
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
         run: |
+          npm install -g @commitlint/cli@19.8.1 @commitlint/config-angular@19.8.1
           echo "module.exports = {extends: ['@commitlint/config-angular']}" > commitlint.config.js
-      - name: validate PR title
-        run: |
-          echo "${{ github.event.pull_request.title }}" | commitlint
+          printf '%s' "$PR_TITLE" | commitlint
