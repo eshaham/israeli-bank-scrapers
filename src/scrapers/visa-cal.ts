@@ -437,6 +437,8 @@ class VisaCalScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> 
 
   private initResponsePromise: Promise<unknown> | undefined;
 
+  private capturedInitResponse: unknown;
+
   openLoginPopup = async () => {
     debug('open login popup, wait until login button available');
     await waitUntilElementFound(this.page, '#ccLoginDesktopBtn', true);
@@ -454,10 +456,9 @@ class VisaCalScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> 
     return frame;
   };
 
-  async getCards() {
-    let initData: InitResponse | null | undefined;
+  private async getInitFromSessionStorage(): Promise<InitResponse | null | undefined> {
     try {
-      initData = await waitUntil(
+      return await waitUntil(
         () => getFromSessionStorage<InitResponse>(this.page, 'init'),
         'get init data in session storage',
         10000,
@@ -467,7 +468,18 @@ class VisaCalScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> 
       const fromNetwork = await this.initResponsePromise;
       if (!isInitResponse(fromNetwork)) throw e;
       debug('init data not in session storage, using the account/init response');
-      initData = fromNetwork;
+      return fromNetwork;
+    }
+  }
+
+  async getCards() {
+    let initData: InitResponse | null | undefined;
+    if (isInitResponse(this.capturedInitResponse)) {
+      // Usually captured during login; skips the up-to-10s session-storage wait, which may stay empty without SSO.
+      debug('using the account/init response captured during login');
+      initData = this.capturedInitResponse;
+    } else {
+      initData = await this.getInitFromSessionStorage();
     }
     if (!initData) {
       throw new Error('could not find "init" data in session storage');
@@ -528,6 +540,10 @@ class VisaCalScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> 
         { timeout: 20_000 },
       )
       .then(response => response.json())
+      .then(result => {
+        this.capturedInitResponse = result;
+        return result;
+      })
       .catch(e => {
         debug('account/init response not captured', e);
         return undefined;

@@ -15,6 +15,7 @@ describe('VisaCal legacy scraper', () => {
     const init = 'https://api.cal-online.co.il/Authentication/api/account/init';
     expect(isCalApiAuthorizationRequest(init, 'CALAuthScheme abc.def')).toBe(true);
     expect(isCalApiAuthorizationRequest(init, '')).toBe(false);
+    expect(isCalApiAuthorizationRequest(init, undefined)).toBe(false);
     expect(isCalApiAuthorizationRequest(init, 'Bearer abc')).toBe(false);
     expect(isCalApiAuthorizationRequest('https://css.cal-online.co.il/cdn/cd/gwf', 'CALAuthScheme abc')).toBe(false);
   });
