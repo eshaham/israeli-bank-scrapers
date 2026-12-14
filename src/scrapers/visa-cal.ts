@@ -34,6 +34,8 @@ const FRAMES_REQUEST_ENDPOINT = 'https://api.cal-online.co.il/Frames/api/Frames/
 const PENDING_TRANSACTIONS_REQUEST_ENDPOINT =
   'https://api.cal-online.co.il/Transactions/api/approvals/getClearanceRequests';
 const SSO_AUTHORIZATION_REQUEST_ENDPOINT = 'https://connect.cal-online.co.il/col-rest/calconnect/authentication/SSO';
+const API_BASE_URL = 'https://api.cal-online.co.il/';
+const INIT_REQUEST_ENDPOINT = `${API_BASE_URL}Authentication/api/account/init`;
 
 const InvalidPasswordMessage = 'שם המשתמש או הסיסמה שהוזנו שגויים';
 const ChangePasswordMessage = 'להחליף סיסמה';
@@ -197,6 +199,18 @@ interface AuthModule {
 
 function isAuthModule(result: any): result is AuthModule {
   return Boolean(result?.auth?.calConnectToken && String(result.auth.calConnectToken).trim());
+}
+
+/**
+ * Cal's site may skip the connect SSO request after login, but it still sends
+ * `Authorization: CALAuthScheme <token>` on its api.cal-online.co.il calls.
+ */
+export function isCalApiAuthorizationRequest(url: string, authorization: string | undefined): boolean {
+  return url.startsWith(API_BASE_URL) && /^CALAuthScheme\s+\S+/.test(String(authorization || '').trim());
+}
+
+export function isInitResponse(result: unknown): result is InitResponse {
+  return Array.isArray((result as InitResponse | undefined)?.result?.cards);
 }
 
 function authModuleOrUndefined(result: any): AuthModule | undefined {
@@ -419,6 +433,12 @@ class VisaCalScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> 
 
   private authRequestPromise: Promise<HTTPRequest | undefined> | undefined;
 
+  private apiAuthRequestPromise: Promise<HTTPRequest | undefined> | undefined;
+
+  private initResponsePromise: Promise<unknown> | undefined;
+
+  private capturedInitResponse: unknown;
+
   openLoginPopup = async () => {
     debug('open login popup, wait until login button available');
     await waitUntilElementFound(this.page, '#ccLoginDesktopBtn', true);
@@ -436,13 +456,31 @@ class VisaCalScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> 
     return frame;
   };
 
+  private async getInitFromSessionStorage(): Promise<InitResponse | null | undefined> {
+    try {
+      return await waitUntil(
+        () => getFromSessionStorage<InitResponse>(this.page, 'init'),
+        'get init data in session storage',
+        10000,
+        1000,
+      );
+    } catch (e) {
+      const fromNetwork = await this.initResponsePromise;
+      if (!isInitResponse(fromNetwork)) throw e;
+      debug('init data not in session storage, using the account/init response');
+      return fromNetwork;
+    }
+  }
+
   async getCards() {
-    const initData = await waitUntil(
-      () => getFromSessionStorage<InitResponse>(this.page, 'init'),
-      'get init data in session storage',
-      10000,
-      1000,
-    );
+    let initData: InitResponse | null | undefined;
+    if (isInitResponse(this.capturedInitResponse)) {
+      // Usually captured during login; skips the up-to-10s session-storage wait, which may stay empty without SSO.
+      debug('using the account/init response captured during login');
+      initData = this.capturedInitResponse;
+    } else {
+      initData = await this.getInitFromSessionStorage();
+    }
     if (!initData) {
       throw new Error('could not find "init" data in session storage');
     }
@@ -488,6 +526,28 @@ class VisaCalScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> 
         debug('error while waiting for the token request', e);
         return undefined;
       });
+    this.apiAuthRequestPromise = this.page
+      .waitForRequest(request => isCalApiAuthorizationRequest(request.url(), request.headers().authorization), {
+        timeout: 20_000,
+      })
+      .catch(e => {
+        debug('no api request with an authorization header', e);
+        return undefined;
+      });
+    this.initResponsePromise = this.page
+      .waitForResponse(
+        response => response.url().startsWith(INIT_REQUEST_ENDPOINT) && response.request().method() === 'POST',
+        { timeout: 20_000 },
+      )
+      .then(response => response.json())
+      .then(result => {
+        this.capturedInitResponse = result;
+        return result;
+      })
+      .catch(e => {
+        debug('account/init response not captured', e);
+        return undefined;
+      });
     return {
       loginUrl: `${LOGIN_URL}`,
       fields: createLoginFields(credentials),
@@ -504,6 +564,10 @@ class VisaCalScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> 
           }
           const request = await this.authRequestPromise;
           this.authorization = String(request?.headers().authorization || '').trim();
+          if (!this.authorization) {
+            const apiRequest = await this.apiAuthRequestPromise;
+            this.authorization = String(apiRequest?.headers().authorization || '').trim();
+          }
         } catch (e) {
           const currentUrl = await getCurrentUrl(this.page);
           if (currentUrl.endsWith('dashboard')) return;
