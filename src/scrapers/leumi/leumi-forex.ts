@@ -1,7 +1,7 @@
 import moment, { type Moment } from 'moment';
 import { type Page } from 'puppeteer';
 import { DOLLAR_CURRENCY, EURO_CURRENCY, SHEKEL_CURRENCY } from '../../constants';
-import { getDebug } from '../../helpers/debug';
+import { getDebug, maskIdentifier } from '../../helpers/debug';
 import { clickButton, fillInput, waitUntilElementFound } from '../../helpers/elements-interactions';
 import { getRawTransaction } from '../../helpers/transactions';
 import { TransactionStatuses, TransactionTypes, type Transaction, type TransactionsAccount } from '../../transactions';
@@ -173,7 +173,7 @@ async function fetchForeignCurrencyAccount(
   account: { value: string; text: string },
   options: ScraperOptions,
 ): Promise<TransactionsAccount | null> {
-  debug('fetching foreign currency account %s', account.text);
+  debug('fetching foreign currency account %s', maskIdentifier(account.text));
 
   await page.select(FOREIGN_ACCOUNTS_SELECTOR, account.value);
   await page.select(FOREIGN_PERIOD_SELECTOR, FOREIGN_PERIOD_BY_DATES);
@@ -187,7 +187,7 @@ async function fetchForeignCurrencyAccount(
   const currencyLabel = await readTrimmedText(page, FOREIGN_CURRENCY_LABEL_SELECTOR);
   const currency = mapForeignCurrency(currencyLabel);
   if (!currency) {
-    debug('skipping account %s, unrecognised currency "%s"', account.text, currencyLabel);
+    debug('skipping account %s, unrecognised currency "%s"', maskIdentifier(account.text), currencyLabel);
     return null;
   }
 
@@ -201,7 +201,7 @@ async function fetchForeignCurrencyAccount(
   const accountNumber = `${accountId}-${currency}`;
 
   if (!hasActivityTable) {
-    debug('account %s has no transactions in the requested range', accountNumber);
+    debug('account %s has no transactions in the requested range', maskIdentifier(accountNumber));
     return openingBalance === 0 ? null : { accountNumber, balance: openingBalance, currency, txns: [] };
   }
 
@@ -226,11 +226,11 @@ async function fetchForeignCurrencyAccount(
 
   const balance = latestRow ? latestRow.runningBalance : openingBalance;
   if (balance === 0 && parsedRows.length === 0) {
-    debug('skipping account %s, it is empty', accountNumber);
+    debug('skipping account %s, it is empty', maskIdentifier(accountNumber));
     return null;
   }
 
-  debug('found %d transactions for account %s', parsedRows.length, accountNumber);
+  debug('found %d transactions for account %s', parsedRows.length, maskIdentifier(accountNumber));
 
   return {
     accountNumber,
@@ -271,7 +271,7 @@ export async function fetchForeignCurrencyAccounts(
           accounts.push(account);
         }
       } catch (error) {
-        debug('error fetching foreign currency account %s: %s', accountOption.text, error);
+        debug('error fetching foreign currency account %s: %s', maskIdentifier(accountOption.text), error);
       }
     }
   } catch (error) {

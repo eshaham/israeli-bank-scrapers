@@ -139,7 +139,7 @@ async function getExtraTransactionDetails(
   apiHeaders: Record<string, string>,
 ): Promise<MoreDetails> {
   try {
-    debug('getExtraTransactionDetails for item:', item);
+    debug('getExtraTransactionDetails, details available: %s', item.MC02ShowDetailsEZ === '1');
     if (item.MC02ShowDetailsEZ === '1') {
       const tarPeula = moment(item.MC02PeulaTaaEZ);
       const tarErech = moment(item.MC02ErehTaaEZ);
@@ -160,7 +160,7 @@ async function getExtraTransactionDetails(
 
       const response = await fetchPostWithinPage<MoreDetailsResponse>(page, MORE_DETAILS_URL, params, apiHeaders);
       const details = response?.body.fields?.[0]?.[0]?.Records?.[0].Fields;
-      debug('fetch details for', params, 'details:', details);
+      debug('fetched %d transaction detail fields', Array.isArray(details) ? details.length : 0);
       if (Array.isArray(details) && details.length > 0) {
         const entries = details.map(record => [record.Label.trim(), record.Value.trim()]);
         return {

@@ -485,9 +485,7 @@ async function fetchAllTransactions(
 
   const accounts = Object.keys(combinedTxns).map(accountNumber => {
     const balance = cardBalances.get(accountNumber);
-    debug(
-      `account ${accountNumber} balance ${balance ? 'matched' : 'not matched'}${balance ? `: ${balance.balance}` : ''}`,
-    );
+    debug(`account ${accountNumber} balance ${balance ? 'matched' : 'not matched'}`);
     return {
       accountNumber,
       txns: combinedTxns[accountNumber],
@@ -578,7 +576,7 @@ class IsracardAmexBaseScraper extends BaseScraperWithBrowser<ScraperSpecificCred
       };
       debug('user login started');
       const loginResult = await fetchPostWithinPage<{ status: string }>(this.page, loginUrl, request);
-      debug(`user login with status '${loginResult?.status}'`, loginResult);
+      debug(`user login with status '${loginResult?.status}'`);
 
       if (loginResult && loginResult.status === '1') {
         this.emitProgress(ScraperProgressTypes.LoginSuccess);
