@@ -343,7 +343,7 @@ function getPossibleLoginResults() {
   return urls;
 }
 
-function createLoginFields(credentials: ScraperSpecificCredentials) {
+export function createLoginFields(credentials: ScraperSpecificCredentials) {
   if (isQuickLogin(credentials)) {
     debug('create login fields for quick login (ID and card digits)');
     return [
@@ -451,7 +451,7 @@ type PasswordCredentials = { username: string; password: string };
 type QuickLoginCredentials = { id: string; last4Digits: string; otpCodeRetriever: () => Promise<string> };
 type ScraperSpecificCredentials = PasswordCredentials | QuickLoginCredentials;
 
-function isQuickLogin(credentials: ScraperSpecificCredentials): credentials is QuickLoginCredentials {
+export function isQuickLogin(credentials: ScraperSpecificCredentials): credentials is QuickLoginCredentials {
   return 'otpCodeRetriever' in credentials && typeof credentials.otpCodeRetriever === 'function';
 }
 
