@@ -7,6 +7,9 @@ This project needs the help of other developers, since it's impossible getting a
 # How can I contribute?
 Any kind of help is welcome, even if you just discover an issue and don't have the time to invest in helping to fix it.
 
+## API stability
+Public exports, options, credentials, and result fields follow [docs/API-STABILITY.md](docs/API-STABILITY.md). Breaking changes need a major-release plan and a deprecation cycle; bank-specific work should be additive.
+
 ## Filing issues
 While there's no specific template for creating a new issue, please take the time to create a clear description so that it is easy to understand the problem.
 
