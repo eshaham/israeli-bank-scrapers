@@ -227,7 +227,7 @@ export function getTransactionIdentifier(
   if (row.TransactionNumber && String(row.TransactionNumber) !== '1') {
     return `${row.MC02AsmahtaMekoritEZ}-${row.TransactionNumber}`;
   }
-  return parseInt(row.MC02AsmahtaMekoritEZ, 10);
+  return Number.parseInt(row.MC02AsmahtaMekoritEZ, 10);
 }
 
 async function convertTransactions(
@@ -281,7 +281,7 @@ async function extractPendingTransactions(page: Frame): Promise<Transaction[]> {
   return pendingTxn
     .map(([dateStr, description, incomeAmountStr, amountStr]) => ({
       date: moment(dateStr, 'DD/MM/YY').toISOString(),
-      amount: parseFloat(amountStr.replaceAll(',', '')),
+      amount: Number.parseFloat(amountStr.replaceAll(',', '')),
       description,
       incomeAmountStr, // TODO: handle incomeAmountStr once we know the sign of it
     }))

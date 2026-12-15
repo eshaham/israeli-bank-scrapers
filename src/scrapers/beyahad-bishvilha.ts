@@ -35,18 +35,18 @@ function getAmountData(amountStr: string) {
   let currency: string | null = null;
   let amount: number | null = null;
   if (amountStrCln.includes(SHEKEL_CURRENCY_SYMBOL)) {
-    amount = parseFloat(amountStrCln.replace(SHEKEL_CURRENCY_SYMBOL, ''));
+    amount = Number.parseFloat(amountStrCln.replace(SHEKEL_CURRENCY_SYMBOL, ''));
     currency = SHEKEL_CURRENCY;
   } else if (amountStrCln.includes(DOLLAR_CURRENCY_SYMBOL)) {
-    amount = parseFloat(amountStrCln.replace(DOLLAR_CURRENCY_SYMBOL, ''));
+    amount = Number.parseFloat(amountStrCln.replace(DOLLAR_CURRENCY_SYMBOL, ''));
     currency = DOLLAR_CURRENCY;
   } else if (amountStrCln.includes(EURO_CURRENCY_SYMBOL)) {
-    amount = parseFloat(amountStrCln.replace(EURO_CURRENCY_SYMBOL, ''));
+    amount = Number.parseFloat(amountStrCln.replace(EURO_CURRENCY_SYMBOL, ''));
     currency = EURO_CURRENCY;
   } else {
     const parts = amountStrCln.split(' ');
     [currency] = parts;
-    amount = parseFloat(parts[1]);
+    amount = Number.parseFloat(parts[1]);
   }
 
   return {
