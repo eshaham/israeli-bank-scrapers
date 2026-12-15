@@ -17,6 +17,80 @@ describe('HVR scraper', () => {
     expect(SCRAPERS[CompanyTypes.hvr].loginFields).toContain('password');
   });
 
+  it('should detect an invalid-password page without a live account', async () => {
+    const scraper = new HvrScraper({
+      ...testsConfig.options,
+      companyId: CompanyTypes.hvr,
+    });
+    const conditions = scraper.getLoginOptions({ id: 'test-id', password: 'test-password' }).possibleResults[
+      LoginResults.InvalidPassword
+    ];
+    const detector = conditions?.find(condition => typeof condition === 'function');
+    const page = { $: jest.fn().mockResolvedValue({}) };
+
+    expect(typeof detector).toBe('function');
+    await expect((detector as (options: any) => Promise<boolean>)({ page })).resolves.toBe(true);
+    expect(page.$).toHaveBeenCalledWith('#msg3');
+  });
+
+  it('should parse card rows from a deterministic fixture without a live account', async () => {
+    const scraper = new HvrScraper({
+      ...testsConfig.options,
+      companyId: CompanyTypes.hvr,
+    });
+    const historyButton = { click: jest.fn().mockResolvedValue(undefined) };
+    const row = (columns: string[]) => ({
+      querySelectorAll: () => columns.map(innerText => ({ innerText })),
+    });
+    const page = {
+      url: () => 'https://www.hvr.co.il/orders/gift_2000.aspx',
+      $: jest.fn().mockImplementation((selector: string) => {
+        if (selector === '#tz, #password') return null;
+        if (selector === 'button[data-target="#collapseTwo"]') return historyButton;
+        return null;
+      }),
+      waitForSelector: jest.fn().mockResolvedValue(undefined),
+      waitForFunction: jest.fn().mockResolvedValue(undefined),
+      $$eval: jest
+        .fn()
+        .mockImplementation((_selector: string, callback: (rows: any[]) => unknown) =>
+          callback([
+            row(['15/12/2026', 'unused', 'Gift card', '₪ 1,234.50']),
+            row(['16/12/2026', 'unused', 'Coffee', '42.00']),
+          ]),
+        ),
+    };
+    (scraper as any).page = page;
+    jest.spyOn(scraper as any, 'navigateTo').mockResolvedValue(undefined);
+
+    const transactions = await (scraper as any).fetchCardTransactions('https://example.test/card');
+
+    expect(transactions).toEqual([
+      expect.objectContaining({
+        description: 'Gift card',
+        chargedAmount: 1234.5,
+        originalCurrency: 'ILS',
+      }),
+      expect.objectContaining({ description: 'Coffee', chargedAmount: 42 }),
+    ]);
+    expect(historyButton.click).toHaveBeenCalledTimes(1);
+  });
+
+  it('should fail when a card page redirects to the sign-in form', async () => {
+    const scraper = new HvrScraper({
+      ...testsConfig.options,
+      companyId: CompanyTypes.hvr,
+    });
+    (scraper as any).page = {
+      url: () => 'https://www.hvr.co.il/signin.aspx?bs=1',
+      $: jest.fn(),
+    };
+
+    await expect((scraper as any).assertAuthenticated()).rejects.toThrow(
+      'HVR session expired or was redirected to sign-in',
+    );
+  });
+
   it('should fail rather than return a partial success after a card navigation failure', async () => {
     const scraper = new HvrScraper({
       ...testsConfig.options,
