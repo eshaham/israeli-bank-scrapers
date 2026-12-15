@@ -1,6 +1,34 @@
 import { parseCardListBalances } from './base-isracard-amex';
 
 describe('parseCardListBalances', () => {
+  beforeEach(() => {
+    // Isracard shows billing dates without a year, so the result depends on today's date
+    jest.useFakeTimers({ now: new Date(2026, 6, 20) });
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  test.each([
+    ['a January charge seen in December', new Date(2026, 11, 15), '02.01', '2027-01-02T00:00:00'],
+    ['a December charge seen in January', new Date(2027, 0, 3), '31.12', '2026-12-31T00:00:00'],
+    ['a charge later this month', new Date(2026, 11, 1), '15/12', '2026-12-15T00:00:00'],
+    ['a charge on February 29', new Date(2028, 1, 10), '29.02', '2028-02-29T00:00:00'],
+  ])('picks the right year for %s', (_, today, shownDate, expected) => {
+    jest.setSystemTime(today);
+
+    const balances = parseCardListBalances(`
+      מסטרקארד
+      7392
+      ₪100.00 לחיוב ב-${shownDate}
+      מסגרת: ₪1,000
+      נותר לניצול: ₪900.00
+    `);
+
+    expect(balances.get('7392')?.balanceDate).toBe(expected);
+  });
+
   test('parses card balance, balance date, and credit frame from the card-list page', () => {
     const balances = parseCardListBalances(`
       עבור כרטיס שמסתיים ב7392

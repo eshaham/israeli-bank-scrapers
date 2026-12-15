@@ -128,6 +128,19 @@ type ScrapedCardBalance = {
   cardFrame: number;
 };
 
+/**
+ * The page shows the billing date as DD/MM, without a year. Picks the year that puts it closest to
+ * today, so that in December a charge on 02/01 is next month and not eleven months ago.
+ */
+function parseBillingDate(dayAndMonth: string): Moment | undefined {
+  const now = moment();
+  const candidates = [-1, 0, 1]
+    .map(offset => moment(`${dayAndMonth.replace(/[.-]/g, '/')}/${now.year() + offset}`, DATE_FORMAT, true))
+    .filter(candidate => candidate.isValid())
+    .sort((a, b) => Math.abs(a.diff(now)) - Math.abs(b.diff(now)));
+  return candidates[0];
+}
+
 export function parseCardListBalances(pageText: string): Map<string, ScrapedCardBalance> {
   const balances = new Map<string, ScrapedCardBalance>();
   const cardSections = pageText.split(AMEX_CARD_SECTION_SEPARATOR).slice(1);
@@ -171,8 +184,8 @@ export function parseCardListBalances(pageText: string): Map<string, ScrapedCard
     // Some active cards omit the date from their own block but share one page-level billing date.
     const balanceDateValue =
       cardBalanceDateValue ?? (canUseFallbackBalanceDate ? fallbackIsracardBalanceDate : undefined);
-    const balanceDate = balanceDateValue ? moment(balanceDateValue.replace(/[.-]/g, '/'), 'DD/MM', true) : undefined;
-    if (!Number.isFinite(cardFrame) || !Number.isFinite(remainingCredit) || (balanceDate && !balanceDate.isValid())) {
+    const balanceDate = balanceDateValue ? parseBillingDate(balanceDateValue) : undefined;
+    if (!Number.isFinite(cardFrame) || !Number.isFinite(remainingCredit) || (balanceDateValue && !balanceDate)) {
       continue;
     }
 
