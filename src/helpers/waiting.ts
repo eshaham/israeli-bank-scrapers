@@ -41,8 +41,8 @@ export function waitUntil<T>(
             setTimeout(wait, interval);
           }
         })
-        .catch(() => {
-          reject();
+        .catch(error => {
+          reject(error instanceof Error ? error : new Error(String(error)));
         });
     }
     wait();
