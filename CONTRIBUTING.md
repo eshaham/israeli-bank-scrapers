@@ -7,6 +7,9 @@ This project needs the help of other developers, since it's impossible getting a
 # How can I contribute?
 Any kind of help is welcome, even if you just discover an issue and don't have the time to invest in helping to fix it.
 
+## Reviewing pull requests
+See [docs/REVIEWING.md](docs/REVIEWING.md) for the review rubric, the verdict vocabulary, the local evidence expected from reviewers, the security checklist, and the rules for competing PRs in the same area. Merging, labels, and assignments are maintainer actions.
+
 ## Filing issues
 While there's no specific template for creating a new issue, please take the time to create a clear description so that it is easy to understand the problem.
 
