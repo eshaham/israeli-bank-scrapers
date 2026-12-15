@@ -7,13 +7,24 @@ on:
 jobs:
   stale:
     runs-on: ubuntu-latest
+    permissions:
+      issues: write
+      pull-requests: write
     steps:
       - uses: actions/stale@v9
         with:
           ascending: true
-          days-before-close: 14
+          days-before-stale: 90
+          days-before-close: 30
+          # Do not auto-close pull requests while the backlog is being reviewed;
+          # the owner closes superseded/abandoned PRs manually after a notice.
+          days-before-pr-stale: 365
+          days-before-pr-close: -1
+          exempt-draft-pr: true
+          remove-stale-when-updated: true
+          operations-per-run: 50
           stale-issue-message: 'Issue has been marked as stale because it has not had recent activity. It will be closed if no further activity occurs. Thank you for your contributions.'
-          stale-pr-message: 'Pull request has been marked as stale because it has not had recent activity. It will be closed if no further activity occurs. Thank you for your contributions.'
+          stale-pr-message: 'Pull request has been marked as stale because it has not had recent activity. It will not be closed automatically; add a comment if you plan to continue it, or the owner may close it after review.'
           close-issue-reason: 'not_planned'
-          exempt-issue-labels: 'not-stale'
-          exempt-pr-labels: 'not-stale'
+          exempt-issue-labels: 'not-stale,security,pinned,dependencies,waiting-on-maintainer,needs-real-account'
+          exempt-pr-labels: 'not-stale,security,pinned,dependencies,waiting-on-maintainer,needs-real-account'
