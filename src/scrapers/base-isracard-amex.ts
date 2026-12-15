@@ -36,8 +36,8 @@ const CARD_LIST_PAGE_PATH = '/personalarea/cardlist/?WebPage=true';
 const CARD_LIST_BALANCE_READY_MARKERS = ['עבור כרטיס שמסתיים ב', 'נותר לניצול:'];
 const CARD_SUFFIX_PATTERN = '(\\d{4})';
 const AMEX_CARD_SECTION_SEPARATOR = new RegExp('עבור כרטיס שמסתיים ב\\s*');
-const AMEX_CARD_BALANCE_PATTERN =
-  /ניצלת עד כה\s*([\d,.]+)\s*(?:₪)?\s*מתוך מסגרת האשראי\s*([\d,.]+).*?נכון לתאריך\s*:?[\s]*(\d{2}[/\.\-]\d{2}[/\.\-]\d{4})/s;
+const AMEX_CARD_BALANCE_PATTERN = /ניצלת עד כה\s*([\d,.]+)\s*(?:₪\s*)?מתוך מסגרת האשראי\s*([\d,.]+)/;
+const AMEX_CARD_BALANCE_DATE_PATTERN = /נכון לתאריך\s*(?::\s*)?(\d{2}[/\.\-]\d{2}[/\.\-]\d{4})/;
 const ISRACARD_CARD_BALANCE_PATTERN = new RegExp(
   `${CARD_SUFFIX_PATTERN}[\\s\\S]*?מסגרת:\\s*₪?\\s*([\\d,.]+)[\\s\\S]*?נותר לניצול:\\s*₪?\\s*([\\d,.]+)`,
   'g',
@@ -135,13 +135,16 @@ export function parseCardListBalances(pageText: string): Map<string, ScrapedCard
   cardSections.forEach(cardSection => {
     const cardSuffix = cardSection.match(new RegExp(`^${CARD_SUFFIX_PATTERN}`))?.[1];
     const balanceMatch = cardSection.match(AMEX_CARD_BALANCE_PATTERN);
-    if (!cardSuffix || !balanceMatch) {
+    const balanceDateMatch = balanceMatch
+      ? cardSection.slice(balanceMatch.index ?? 0).match(AMEX_CARD_BALANCE_DATE_PATTERN)
+      : null;
+    if (!cardSuffix || !balanceMatch || !balanceDateMatch) {
       return;
     }
 
     const balance = Number(balanceMatch[1].replace(/,/g, ''));
     const cardFrame = Number(balanceMatch[2].replace(/,/g, ''));
-    const balanceDate = moment(balanceMatch[3].replace(/[.-]/g, '/'), DATE_FORMAT, true);
+    const balanceDate = moment(balanceDateMatch[1].replace(/[.-]/g, '/'), DATE_FORMAT, true);
     if (!Number.isFinite(balance) || !Number.isFinite(cardFrame) || !balanceDate.isValid()) {
       return;
     }
