@@ -212,7 +212,7 @@ async function fetchAccounts(page: Page, servicesUrl: string, monthMoment: Momen
     if (cardsCharges) {
       return cardsCharges.map(cardCharge => {
         return {
-          index: parseInt(cardCharge.cardIndex, 10),
+          index: Number.parseInt(cardCharge.cardIndex, 10),
           accountNumber: cardCharge.cardNumber,
           processedDate: moment(cardCharge.billingDate, DATE_FORMAT).toISOString(),
         };
@@ -251,8 +251,8 @@ function getInstallmentsInfo(txn: ScrapedTransaction): TransactionInstallments |
   }
 
   return {
-    number: parseInt(matches[0], 10),
-    total: parseInt(matches[1], 10),
+    number: Number.parseInt(matches[0], 10),
+    total: Number.parseInt(matches[1], 10),
   };
 }
 
@@ -280,7 +280,7 @@ function convertTransactions(
       : processedDate;
     const result: Transaction = {
       type: getTransactionType(txn),
-      identifier: parseInt(isOutbound ? txn.voucherNumberRatzOutbound : txn.voucherNumberRatz, 10),
+      identifier: Number.parseInt(isOutbound ? txn.voucherNumberRatzOutbound : txn.voucherNumberRatz, 10),
       date: txnMoment.toISOString(),
       processedDate: currentProcessedDate,
       originalAmount: isOutbound ? -txn.dealSumOutbound : -txn.dealSum,

@@ -266,7 +266,7 @@ export default class OneZeroScraper extends BaseScraper<ScraperSpecificCredentia
     const matchingMovements = movements.filter(movement => new Date(movement.movementTimestamp) >= startDate);
     return {
       accountNumber: portfolio.portfolioNum,
-      balance: !movements.length ? 0 : parseFloat(movements[movements.length - 1].runningBalance),
+      balance: !movements.length ? 0 : Number.parseFloat(movements[movements.length - 1].runningBalance),
       txns: matchingMovements.map((movement): ScrapingTransaction => {
         const hasInstallments = movement.transaction?.enrichment?.recurrences?.some(x => x.isRecurrent);
         const modifier = movement.creditDebit === 'DEBIT' ? -1 : 1;

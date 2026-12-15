@@ -63,7 +63,7 @@ function getPossibleLoginResults(page: Page): PossibleLoginResults {
 
 function getAmountData(amountStr: string) {
   const amountStrCopy = amountStr.replace(',', '');
-  return parseFloat(amountStrCopy);
+  return Number.parseFloat(amountStrCopy);
 }
 
 function getTxnAmount(txn: ScrapedTransaction) {
@@ -80,7 +80,7 @@ function convertTransactions(txns: ScrapedTransaction[], options?: ScraperOption
     const convertedAmount = getTxnAmount(txn);
     const result: Transaction = {
       type: TransactionTypes.Normal,
-      identifier: txn.reference ? parseInt(txn.reference, 10) : undefined,
+      identifier: txn.reference ? Number.parseInt(txn.reference, 10) : undefined,
       date: convertedDate,
       processedDate: convertedDate,
       originalAmount: convertedAmount,

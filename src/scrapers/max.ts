@@ -223,8 +223,8 @@ function getInstallmentsInfo(comments: string) {
   }
 
   return {
-    number: parseInt(matches[0], 10),
-    total: parseInt(matches[1], 10),
+    number: Number.parseInt(matches[0], 10),
+    total: Number.parseInt(matches[1], 10),
   };
 }
 

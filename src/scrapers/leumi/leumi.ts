@@ -193,7 +193,7 @@ async function fetchTransactionsForAccount(
 
   const pendingTransactions = response.TodayTransactionsItems;
   const transactions = response.HistoryTransactionsItems;
-  const balance = response.BalanceDisplay ? parseFloat(response.BalanceDisplay) : undefined;
+  const balance = response.BalanceDisplay ? Number.parseFloat(response.BalanceDisplay) : undefined;
 
   const pendingTxns = extractTransactionsFromPage(pendingTransactions, TransactionStatuses.Pending, options);
   const completedTxns = extractTransactionsFromPage(transactions, TransactionStatuses.Completed, options);

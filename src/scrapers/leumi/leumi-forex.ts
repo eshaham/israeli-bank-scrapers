@@ -96,7 +96,7 @@ export function mapForeignCurrency(label: string): string | undefined {
 }
 
 export function parseForeignAmount(cellText: string): number {
-  const parsed = parseFloat((cellText || '').replace(/,/g, '').replace(/[^\d.-]/g, ''));
+  const parsed = Number.parseFloat((cellText || '').replace(/,/g, '').replace(/[^\d.-]/g, ''));
   return Number.isNaN(parsed) ? 0 : parsed;
 }
 
