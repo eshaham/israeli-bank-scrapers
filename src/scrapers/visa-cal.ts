@@ -42,14 +42,14 @@ const ChangePasswordUrl = '/change-password';
 
 const debug = getDebug('visa-cal');
 
-enum TrnTypeCode {
+export enum TrnTypeCode {
   regular = '5',
   credit = '6',
   installments = '8',
   standingOrder = '9',
 }
 
-interface ScrapedTransaction {
+export interface ScrapedTransaction {
   amtBeforeConvAndIndex: number;
   branchCodeDesc: string;
   cashAccManagerName: null;
@@ -93,7 +93,7 @@ interface ScrapedTransaction {
   walletProviderDesc: '';
   earlyPaymentInd: boolean;
 }
-interface ScrapedPendingTransaction {
+export interface ScrapedPendingTransaction {
   merchantID: string;
   merchantName: string;
   trnPurchaseDate: string;
@@ -120,12 +120,12 @@ interface InitResponse {
     }[];
   };
 }
-type CurrencySymbol = string;
-interface CardTransactionDetailsError {
+export type CurrencySymbol = string;
+export interface CardTransactionDetailsError {
   title: string;
   statusCode: number;
 }
-interface CardTransactionDetails extends CardTransactionDetailsError {
+export interface CardTransactionDetails extends CardTransactionDetailsError {
   result: {
     bankAccounts: {
       bankAccountNum: string;
@@ -156,7 +156,7 @@ interface CardTransactionDetails extends CardTransactionDetailsError {
   statusDescription: string;
   statusTitle: string;
 }
-interface CardPendingTransactionDetails extends CardTransactionDetailsError {
+export interface CardPendingTransactionDetails extends CardTransactionDetailsError {
   result: {
     cardsList: {
       cardUniqueID: string;
@@ -351,7 +351,7 @@ function createLoginFields(credentials: ScraperSpecificCredentials) {
   ];
 }
 
-function convertParsedDataToTransactions(
+export function convertParsedDataToTransactions(
   data: CardTransactionDetails[],
   pendingData?: CardPendingTransactionDetails | null,
   options?: ScraperOptions,
@@ -384,7 +384,11 @@ function convertParsedDataToTransactions(
     const originalAmount = transaction.trnAmt * (transaction.trnTypeCode === TrnTypeCode.credit ? 1 : -1);
 
     const result: Transaction = {
-      identifier: !isPending(transaction) ? transaction.trnIntId : undefined,
+      identifier: !isPending(transaction)
+        ? installments
+          ? `${transaction.trnIntId}_${installments.number}`
+          : transaction.trnIntId
+        : undefined,
       type: [TrnTypeCode.regular, TrnTypeCode.standingOrder].includes(transaction.trnTypeCode)
         ? TransactionTypes.Normal
         : TransactionTypes.Installments,
