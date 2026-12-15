@@ -26,7 +26,8 @@ export type OptInFeatures =
   | 'isracard-amex:skipAdditionalTransactionInformation'
   | 'mizrahi:pendingIfNoIdentifier'
   | 'mizrahi:pendingIfHasGenericDescription'
-  | 'mizrahi:pendingIfTodayTransaction';
+  | 'mizrahi:pendingIfTodayTransaction'
+  | 'mizrahi:compositeTransactionIdentifier';
 
 export interface FutureDebit {
   amount: number;
