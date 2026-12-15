@@ -74,6 +74,17 @@ function getTxnAmount(txn: ScrapedTransaction) {
 
 type TransactionsTr = { id: string; innerDivs: string[] };
 
+export function getAccountBalance(rows: Pick<TransactionsTr, 'innerDivs'>[]): number | undefined {
+  // Yahav lists transactions newest first. Column 6 is the running balance after each transaction.
+  const value = rows[0]?.innerDivs[6]?.trim();
+  if (!value || !/^[+-]?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/.test(value)) {
+    return undefined;
+  }
+
+  const balance = getAmountData(value);
+  return Number.isNaN(balance) ? undefined : balance;
+}
+
 function convertTransactions(txns: ScrapedTransaction[], options?: ScraperOptions): Transaction[] {
   return txns.map(txn => {
     const convertedDate = moment(txn.date, DATE_FORMAT).toISOString();
@@ -142,10 +153,7 @@ async function getAccountTransactions(
     handleTransactionRow(txns, txnRow);
   }
 
-  // Rows are newest first, and column 6 holds the running balance after each transaction.
-  const balance = transactionsDivs.length ? getAmountData(transactionsDivs[0].innerDivs[6] ?? '') : NaN;
-
-  return { txns: convertTransactions(txns, options), balance: Number.isNaN(balance) ? undefined : balance };
+  return { txns: convertTransactions(txns, options), balance: getAccountBalance(transactionsDivs) };
 }
 
 // All datepicker selectors are scoped to the "from date" control to avoid ambiguity with the "to date" picker.
