@@ -14,7 +14,7 @@ const LOGIN_URL = `${BASE_URL}/orders/signin.aspx?redirect=/site/pg/gift_card_co
 const HVR_USER_AGENT =
   'Mozilla/5.0 (X11; Linux aarch64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 const SHEL_KEVA_URL = `${BASE_URL}/orders/gift_2000.aspx`;
-const TEAMIM_URL = `${BASE_URL}/orders/gift_teamim.aspx`;
+const TEAMIM_URL = `${BASE_URL}/orders/gift_2000.aspx?food=1`;
 const ORDER_LIST_URL = `${BASE_URL}/orders/orderlist.aspx`;
 
 const DATE_FORMAT = 'DD/MM/YYYY';

@@ -28,6 +28,20 @@ describe('HVR scraper', () => {
     expect((loginOptions as any).userAgent).toMatch(/^Mozilla\/5\.0/);
   });
 
+  it('should use the food variant of the gift card page for Teamim', async () => {
+    const scraper = new HvrScraper({
+      ...testsConfig.options,
+      companyId: CompanyTypes.hvr,
+    });
+    const fetchCardTransactions = jest.spyOn(scraper as any, 'fetchCardTransactions').mockResolvedValue([]);
+    jest.spyOn(scraper as any, 'fetchOrderList').mockResolvedValue([]);
+
+    await scraper.fetchData();
+
+    expect(fetchCardTransactions).toHaveBeenNthCalledWith(1, 'https://www.hvr.co.il/orders/gift_2000.aspx');
+    expect(fetchCardTransactions).toHaveBeenNthCalledWith(2, 'https://www.hvr.co.il/orders/gift_2000.aspx?food=1');
+  });
+
   it('should detect an invalid-password page without a live account', async () => {
     const scraper = new HvrScraper({
       ...testsConfig.options,
