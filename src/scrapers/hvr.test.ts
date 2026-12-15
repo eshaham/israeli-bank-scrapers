@@ -17,6 +17,17 @@ describe('HVR scraper', () => {
     expect(SCRAPERS[CompanyTypes.hvr].loginFields).toContain('password');
   });
 
+  it('should use the monitored HVR login entrypoint and browser user agent', () => {
+    const scraper = new HvrScraper({
+      ...testsConfig.options,
+      companyId: CompanyTypes.hvr,
+    });
+    const loginOptions = scraper.getLoginOptions({ id: 'test-id', password: 'test-password' });
+
+    expect(loginOptions.loginUrl).toBe('https://www.hvr.co.il/orders/signin.aspx?redirect=/site/pg/gift_card_company');
+    expect((loginOptions as any).userAgent).toMatch(/^Mozilla\/5\.0/);
+  });
+
   it('should detect an invalid-password page without a live account', async () => {
     const scraper = new HvrScraper({
       ...testsConfig.options,
