@@ -1,3 +1,4 @@
+import { runInNewContext } from 'node:vm';
 import MaxScraper, { getMemo } from './max';
 import { maybeTestCompanyAPI, extendAsyncTimeout, getTestsConfig, exportTransactions } from '../tests/tests-utils';
 import { CompanyTypes, SCRAPERS } from '../definitions';
@@ -41,6 +42,120 @@ describe('Max scraper', () => {
       expect(await condition()).toBe(expected);
     },
   );
+
+  describe('website login fallback', () => {
+    const credentials = { username: 'invented-user', password: 'invented-password' };
+    const website = 'https://www.max.co.il';
+    const api = 'https://onlinelcapi.max.co.il';
+
+    function setup(
+      loginStatus: number,
+      enabled = true,
+      logoffStatus = 204,
+      loginResult = 4,
+      landing = '/homepage/personal',
+    ) {
+      const scraper = new MaxScraper({
+        companyId: CompanyTypes.max,
+        startDate: new Date('2026-01-01'),
+        optInFeatures: enabled ? ['max:websiteLoginFallback'] : [],
+      });
+      const fetch = jest
+        .fn()
+        .mockResolvedValueOnce(new Response(null, { status: logoffStatus }))
+        .mockResolvedValueOnce(
+          new Response(JSON.stringify({ ReturnCode: 0, Result: { LoginStatus: loginResult, LoginCode: 11 } }), {
+            status: loginStatus,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        );
+      const page = {
+        goto: jest.fn().mockResolvedValue(null),
+        waitForSelector: jest.fn(),
+        waitForFunction: jest.fn(),
+        $: jest.fn().mockResolvedValue(null),
+        $eval: jest.fn(),
+        type: jest.fn(),
+        url: jest.fn().mockReturnValue(`${website}/login`),
+        evaluate: jest
+          .fn()
+          .mockResolvedValueOnce({ code: 0, authenticated: false })
+          .mockImplementationOnce((fn, args) =>
+            runInNewContext(`(${fn.toString()})(args)`, { args, fetch, crypto, document: { cookie: '' } }),
+          )
+          .mockResolvedValueOnce(`${website}${landing}`),
+      };
+      Object.defineProperty(scraper, 'page', { value: page });
+      return { scraper, page };
+    }
+
+    test('submits the website form once after a login 400 and reads balances from the website', async () => {
+      const { scraper, page } = setup(400);
+      await expect(scraper.login(credentials)).resolves.toEqual({ success: true });
+      expect(page.goto.mock.calls.map(([url]) => url)).toEqual([
+        `${api}/api/registered/clientcontext`,
+        `${website}/login`,
+      ]);
+      expect(page.type.mock.calls).toEqual([
+        ['#user-name', credentials.username],
+        ['#password', credentials.password],
+      ]);
+      page.evaluate.mockResolvedValue(['{}', 200]);
+      await expect(scraper.fetchData()).resolves.toEqual({ success: true, accounts: [] });
+      expect(page.evaluate).toHaveBeenCalledWith(expect.any(Function), `${website}/api/registered/getHomePageData`);
+    });
+
+    test('waits for a visible error dialog before classifying a website login failure', async () => {
+      const { scraper, page } = setup(400, true, 204, 4, '/login');
+      const location = { href: page.url() };
+      const dialog = { getClientRects: jest.fn().mockReturnValue([]) };
+      const document = { querySelector: () => dialog };
+      page.waitForFunction.mockImplementation((fn, _options, urls, dialogs) => {
+        const ready = () => runInNewContext(`(${fn.toString()})(urls, dialogs)`, { urls, dialogs, location, document });
+        expect(ready()).toBe(false);
+        dialog.getClientRects.mockReturnValue([{}]);
+        expect(ready()).toBe(true);
+      });
+      page.evaluate.mockImplementationOnce((fn, selector) =>
+        runInNewContext(`(${fn.toString()})(selector)`, { selector, document }),
+      );
+      await expect(scraper.login(credentials)).resolves.toMatchObject({ errorType: LoginResults.InvalidPassword });
+      expect(page.waitForFunction).toHaveBeenCalledTimes(1);
+    });
+
+    test('keeps the API session when login succeeds', async () => {
+      const { scraper, page } = setup(200, true, 204, 0);
+      page.url.mockReturnValue(`${api}/api/registered/clientcontext`);
+      await expect(scraper.login(credentials)).resolves.toEqual({ success: true });
+      expect(page.goto).toHaveBeenCalledTimes(1);
+      page.evaluate.mockResolvedValue(['{}', 200]);
+      await scraper.fetchData();
+      expect(page.evaluate).toHaveBeenCalledWith(expect.any(Function), `${api}/api/registered/getHomePageData`);
+    });
+
+    test('never fills credentials on a different origin', async () => {
+      const { scraper, page } = setup(400);
+      page.url.mockReturnValue('https://example.org/login');
+      await expect(scraper.login(credentials)).rejects.toThrow('Unexpected Max login origin');
+      expect(page.type).not.toHaveBeenCalled();
+    });
+
+    test.each([
+      [400, false, 204, 400],
+      [400, true, 400, 400],
+      [429, true, 204, 429],
+    ] as const)('does not retry login %i, enabled %s, logoff %i', async (login, enabled, logoff, status) => {
+      const { scraper, page } = setup(login, enabled, logoff);
+      await expect(scraper.login(credentials)).rejects.toThrow(`Max API login request failed (${status})`);
+      expect(page.goto).toHaveBeenCalledTimes(1);
+    });
+
+    test('does not submit credentials again after an invalid password', async () => {
+      const { scraper, page } = setup(200);
+      await expect(scraper.login(credentials)).resolves.toMatchObject({ errorType: LoginResults.InvalidPassword });
+      expect(page.goto).toHaveBeenCalledTimes(1);
+    });
+  });
 
   maybeTestCompanyAPI(COMPANY_ID, config => config.companyAPI.invalidPassword)(
     'should fail on invalid user/password"',

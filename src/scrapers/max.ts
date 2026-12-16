@@ -3,6 +3,7 @@ import { type Page } from 'puppeteer';
 import { DOLLAR_CURRENCY, EURO_CURRENCY, SHEKEL_CURRENCY } from '../constants';
 import getAllMonthMoments from '../helpers/dates';
 import { getDebug } from '../helpers/debug';
+import { clickButton, elementPresentOnPage, waitUntilElementFound } from '../helpers/elements-interactions';
 import { fetchGetWithinPage } from '../helpers/fetch';
 import {
   filterOldTransactions,
@@ -39,7 +40,7 @@ export interface ScrapedTransaction {
 }
 
 const BASE_API_ACTIONS_URL = 'https://onlinelcapi.max.co.il';
-const HOME_PAGE_DATA_URL = `${BASE_API_ACTIONS_URL}/api/registered/getHomePageData`;
+const WEBSITE = 'https://www.max.co.il';
 const LOGIN_URL = `${BASE_API_ACTIONS_URL}/api/registered/clientcontext`;
 
 // Subset of Max's LoginStatus enum, with locally normalized names.
@@ -142,7 +143,8 @@ interface FetchCategoryResult {
 
 async function loadHomePageData(page: Page): Promise<Map<string, HomePageCard>> {
   debug('Loading home page data for card balances');
-  const res = await fetchGetWithinPage<HomePageDataResult>(page, HOME_PAGE_DATA_URL);
+  const origin = new URL(page.url()).origin === WEBSITE ? WEBSITE : BASE_API_ACTIONS_URL;
+  const res = await fetchGetWithinPage<HomePageDataResult>(page, `${origin}/api/registered/getHomePageData`);
   const cardMap = new Map<string, HomePageCard>();
   if (res?.Result?.UserCards?.Cards) {
     for (const card of res.Result.UserCards.Cards) {
@@ -383,8 +385,72 @@ async function fetchTransactions(page: Page, options: ScraperOptions) {
 
 type ScraperSpecificCredentials = { username: string; password: string };
 
+const INVALID_DETAILS = '#popupWrongDetails';
+const LOGIN_ERROR = '#popupCardHoldersLoginError';
+
+class MaxLoginBadRequest extends Error {}
+
+function websiteLogin(page: Page, credentials: ScraperSpecificCredentials): LoginOptions {
+  const loginLink = '.personal-area > a.go-to-personal-area';
+  const success = `${WEBSITE}/homepage/personal`;
+  const expired = `${WEBSITE}/renew-password`;
+  return {
+    loginUrl: `${WEBSITE}/login`,
+    waitUntil: 'domcontentloaded',
+    checkReadiness: () => waitUntilElementFound(page, loginLink, true),
+    preAction: async () => {
+      if (await elementPresentOnPage(page, '#closePopup')) await clickButton(page, '#closePopup');
+      await clickButton(page, loginLink);
+      if (await elementPresentOnPage(page, '.login-link#private')) await clickButton(page, '.login-link#private');
+      await waitUntilElementFound(page, '#login-password-link', true);
+      await clickButton(page, '#login-password-link');
+      await waitUntilElementFound(page, '#login-password.tab-pane.active app-user-login-form', true);
+      if (new URL(page.url()).origin !== WEBSITE) throw new Error('Unexpected Max login origin');
+    },
+    fields: [
+      { selector: '#user-name', value: credentials.username },
+      { selector: '#password', value: credentials.password },
+    ],
+    submitButtonSelector: 'app-user-login-form .general-button.send-me-code',
+    postAction: async () => {
+      // Background tabs may suspend animation frames while waiting for the redirect.
+      await page.waitForFunction(
+        (urls, dialogs) =>
+          urls.includes(location.href) ||
+          dialogs.some(selector => document.querySelector(selector)?.getClientRects().length),
+        { polling: 200 },
+        [success, expired],
+        [INVALID_DETAILS, LOGIN_ERROR],
+      );
+    },
+    possibleResults: {
+      [LoginResults.Success]: [success],
+      [LoginResults.ChangePassword]: [expired],
+      [LoginResults.InvalidPassword]: [
+        () => page.evaluate(selector => !!document.querySelector(selector)?.getClientRects().length, INVALID_DETAILS),
+      ],
+    },
+  };
+}
+
 class MaxScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> {
+  private useWebsite = false;
+
+  async login(credentials: ScraperSpecificCredentials) {
+    this.useWebsite = false;
+    try {
+      return await super.login(credentials);
+    } catch (error) {
+      if (!(error instanceof MaxLoginBadRequest) || !this.options.optInFeatures?.includes('max:websiteLoginFallback')) {
+        throw error;
+      }
+      this.useWebsite = true;
+      return super.login(credentials);
+    }
+  }
+
   getLoginOptions(credentials: ScraperSpecificCredentials): LoginOptions {
+    if (this.useWebsite) return websiteLogin(this.page, credentials);
     let version = '';
     let loginResult: { code: number; status?: number; loginCode?: number } | undefined;
     return {
@@ -409,8 +475,9 @@ class MaxScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> {
         version = context.version || '';
       },
       submitButtonSelector: async () => {
-        loginResult = await this.page.evaluate(
+        const result = await this.page.evaluate(
           async ({ baseUrl, credentials, version }) => {
+            const badRequest = Symbol();
             let token: string | null = null;
             let sessionId = crypto.randomUUID();
             const correlationId = crypto.randomUUID();
@@ -432,6 +499,7 @@ class MaxScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> {
                 headers,
                 body: JSON.stringify(body),
               });
+              if (path === 'login' && response.status === 400) return badRequest;
               if (!response.ok) throw new Error(`Max API login request failed (${response.status})`);
               token = response.headers.get('Token');
               if (response.status === 204) return null;
@@ -447,6 +515,7 @@ class MaxScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> {
               password: credentials.password,
               id: null,
             });
+            if (response === badRequest) return null;
             return {
               code: response.ReturnCode,
               status: response.Result?.LoginStatus,
@@ -455,6 +524,8 @@ class MaxScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> {
           },
           { baseUrl: BASE_API_ACTIONS_URL, credentials, version },
         );
+        if (result === null) throw new MaxLoginBadRequest('Max API login request failed (400)');
+        loginResult = result;
       },
       postAction: async () => {},
       possibleResults: {
