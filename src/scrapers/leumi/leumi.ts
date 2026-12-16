@@ -1,7 +1,7 @@
 import moment, { type Moment } from 'moment';
 import { type Page } from 'puppeteer';
 import { SHEKEL_CURRENCY } from '../../constants';
-import { getDebug } from '../../helpers/debug';
+import { getDebug, maskIdentifier } from '../../helpers/debug';
 import { clickButton, fillInput, pageEvalAll, waitUntilElementFound } from '../../helpers/elements-interactions';
 import { fetchGetWithinPage } from '../../helpers/fetch';
 import { getRawTransaction } from '../../helpers/transactions';
@@ -218,7 +218,7 @@ async function fetchRegularAccounts(
 
 async function getSavingsAccounts(page: Page, accountId: string): Promise<TransactionsAccount[]> {
   debug('========== FETCHING SAVINGS ACCOUNTS ==========');
-  debug('Account: %s', accountId);
+  debug('Account: %s', maskIdentifier(accountId));
 
   const accounts: TransactionsAccount[] = [];
 
@@ -227,7 +227,7 @@ async function getSavingsAccounts(page: Page, accountId: string): Promise<Transa
 
     const savingsData = await fetchGetWithinPage<SavingsAccountData>(page, SAVINGS_URL);
     if (!savingsData || !savingsData.depositsAndSavingsItems || savingsData.depositsAndSavingsItems.length === 0) {
-      debug('No savings accounts found for account %s', accountId);
+      debug('No savings accounts found for account %s', maskIdentifier(accountId));
       return [];
     }
     debug('✓ Found %d savings deposits', savingsData.depositsAndSavingsItems.length);
@@ -244,12 +244,7 @@ async function getSavingsAccounts(page: Page, accountId: string): Promise<Transa
         txns: [],
       });
 
-      debug(
-        'Added savings account %s with balance %s (product: %s)',
-        savingsAccountNumber,
-        balance,
-        deposit.productName,
-      );
+      debug('Added savings account %s (product: %s)', maskIdentifier(savingsAccountNumber), deposit.productName);
     }
   } catch (error) {
     debug('  - Error fetching savings accounts: %s', error);
@@ -306,7 +301,7 @@ async function fetchSavingsAccounts(
       allSavingsAccounts.push(...savingsAccounts);
       debug('Added %d savings accounts to results', savingsAccounts.length);
     } catch (error) {
-      debug('Error fetching savings accounts for %s: %s', regularAccounts[i].accountNumber, error);
+      debug('Error fetching savings accounts for %s: %s', maskIdentifier(regularAccounts[i].accountNumber), error);
     }
   }
 
