@@ -249,23 +249,34 @@ Israeli bank scrapers library is published  twice:
 npm install israeli-bank-scrapers-core --save
 ```
 
-## Getting chromium version used by puppeteer-core
-When using the `israeli-bank-scrapers-core` it is up to you to make sure the relevant chromium version exists. You must:
-1. query for the specific chromium revision required by the `puppeteer-core` library being used.
-2. make sure that you have local version of that revision.
+## Getting the Chrome version used by puppeteer-core
+When using the `israeli-bank-scrapers-core` it is up to you to make sure the relevant Chrome version exists. You must:
+1. query for the specific Chrome version required by the `puppeteer-core` library being used.
+2. make sure that you have a local copy of that version.
 3. provide an absolute path to `israeli-bank-scrapers-core` scrapers.
 
 Please read the following to learn more about the process: 
-1. To get the required chromium revision use the following code:
+1. To get the required Chrome version use the following code:
 ```
 import { getPuppeteerConfig } from 'israeli-bank-scrapers-core';
 
-const chromiumVersion = getPuppeteerConfig().chromiumRevision;
+const { chromeVersion } = getPuppeteerConfig();
 ```
 
-2. Once you have the chromium revision, you can either download it manually or use other liraries like [download-chromium](https://www.npmjs.com/package/download-chromium) to fetch that version. The mentioned library is very handy as it caches the download and provide useful helpers like download progress information.
- 
- 3. provide the path to chromium to the library using the option key `executablePath`. 
+2. Once you have the Chrome version, you can either download it manually from [Chrome for Testing](https://googlechromelabs.github.io/chrome-for-testing/) or use [@puppeteer/browsers](https://www.npmjs.com/package/@puppeteer/browsers), which caches the download and can report its progress:
+```
+import { Browser, install } from '@puppeteer/browsers';
+
+const { executablePath } = await install({
+  browser: Browser.CHROME,
+  buildId: chromeVersion,
+  cacheDir: <folder to keep the browser in>
+});
+```
+
+3. provide the path to Chrome to the library using the option key `executablePath`. 
+
+> `getPuppeteerConfig()` also returns `chromiumRevision`, the Chromium revision that Chrome version was built from. Don't use it to download a browser: Chromium snapshots are not kept for every revision.
 
 # Specific definitions per scraper
 

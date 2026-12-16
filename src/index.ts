@@ -14,6 +14,11 @@ export {
 
 export { default as OneZeroScraper } from './scrapers/one-zero';
 
+/**
+ * The Chrome build the bundled Puppeteer version is made for. `index.test.ts` fails when a Puppeteer
+ * update changes it; take the matching revision from
+ * https://googlechromelabs.github.io/chrome-for-testing/known-good-versions.json
+ */
 export function getPuppeteerConfig() {
-  return { chromiumRevision: '1250580' }; // https://github.com/puppeteer/puppeteer/releases/tag/puppeteer-core-v22.5.0
+  return { chromeVersion: '158.0.8127.88', chromiumRevision: '1727472' };
 }
