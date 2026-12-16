@@ -524,7 +524,7 @@ class VisaCalScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> 
     Authorization: string,
     xSiteId: string,
   ): Promise<TransactionsAccount> {
-    debug('fetch frames (misgarot) for card %s', card.cardUniqueId);
+    debug('fetch frames (misgarot) for card %s', card.last4Digits);
     const frames = await fetchPost<FramesResponse>(
       FRAMES_REQUEST_ENDPOINT,
       { cardsForFrameData: [{ cardUniqueId: card.cardUniqueId }] },
@@ -538,7 +538,7 @@ class VisaCalScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> 
 
     debug(
       'frames response for card %s: bank-issued group %s, cal-issued group %s',
-      card.cardUniqueId,
+      card.last4Digits,
       frames.result?.bankIssuedCards ? 'present' : 'missing',
       frames.result?.calIssuedCards ? 'present' : 'missing',
     );
@@ -574,8 +574,8 @@ class VisaCalScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> 
       accountGroup = frames.result.calIssuedCards;
     }
 
-    debug('searching for frame for card %s, found: %s', card.cardUniqueId, !!frame);
-    debug('card type for card %s: %s', card.cardUniqueId, cardType);
+    debug('searching for frame for card %s, found: %s', card.last4Digits, !!frame);
+    debug('card type for card %s: %s', card.last4Digits, cardType);
 
     const balanceDate: string | null | undefined = frame?.nextDebitDate ?? accountGroup?.nextTotalDebitDateForAccount;
 
@@ -583,7 +583,7 @@ class VisaCalScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> 
     const months = finalMonthToFetchMoment.diff(startMoment, 'months');
     const allMonthsData: CardTransactionDetails[] = [];
 
-    debug(`fetch pending transactions for card ${card.cardUniqueId}`);
+    debug(`fetch pending transactions for card ${card.last4Digits}`);
     let pendingData = await fetchPost(
       PENDING_TRANSACTIONS_REQUEST_ENDPOINT,
       { cardUniqueIDArray: [card.cardUniqueId] },
@@ -595,7 +595,7 @@ class VisaCalScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> 
       },
     );
 
-    debug(`fetch completed transactions for card ${card.cardUniqueId}`);
+    debug(`fetch completed transactions for card ${card.last4Digits}`);
     for (let i = 0; i <= months; i++) {
       const month = finalMonthToFetchMoment.clone().subtract(i, 'months');
       const monthData = await fetchPost(
