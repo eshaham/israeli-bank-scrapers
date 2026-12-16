@@ -25,6 +25,9 @@ const ACCOUNT_ID_SELECTOR_SINGLE = 'span.portfolio-value';
 const ACCOUNT_ID_SELECTOR_MULTI = `${PORTFOLIO_FORM} .selected-item-top`;
 const PORTFOLIO_OPTION_SELECTOR = `${PORTFOLIO_FORM} .drop-down-item-list li.drop-down-item`;
 const ACCOUNT_DETAILS_SELECTOR = '.account-details';
+// On /main/home the assets chart legend has one entry per asset type; "ilsaccounts" is the checking (עו"ש) balance.
+// (The ".current-account-details" value on the statements page is the daily-deposit balance, not the checking one.)
+const CHECKING_BALANCE_SELECTOR = '#___ilsaccounts___ .legend-value';
 const DATE_FORMAT = 'DD/MM/YYYY';
 
 const USER_ELEM = '#username';
@@ -168,10 +171,34 @@ async function searchByDates(page: Page, startDate: Moment) {
   await clickButton(page, daySelector);
 }
 
+/**
+ * Parses a Yahav amount such as "1,234.56 ₪", "-1,234.56 ₪", "1,234.56- ₪" or "(1,234.56)".
+ * Returns undefined for anything that is not a single clear amount (e.g. a date).
+ */
+export function parseBalanceText(text: string | null | undefined): number | undefined {
+  if (!text) return undefined;
+  const cleaned = text.replace(/[\u200e\u200f\u202a-\u202e\s]/g, '').replace(/₪|ש"ח|ש״ח/g, '');
+  if (!/^[\d.,\-()]+$/.test(cleaned)) return undefined;
+  const negative = /^\(.*\)$/.test(cleaned) || cleaned.startsWith('-') || cleaned.endsWith('-');
+  const digits = cleaned.replace(/[^\d.,]/g, '');
+  if (!/^(\d{1,3}(,\d{3})*|\d+)(\.\d{1,2})?$/.test(digits)) return undefined;
+  const value = parseFloat(digits.replace(/,/g, ''));
+  return negative && value !== 0 ? -value : value;
+}
+
+async function getCheckingBalance(page: Page): Promise<number | undefined> {
+  const text = await page
+    .waitForSelector(CHECKING_BALANCE_SELECTOR, { timeout: 10000 })
+    .then(el => el?.evaluate(node => node.textContent?.trim() ?? null) ?? null)
+    .catch(() => null);
+  return parseBalanceText(text);
+}
+
 async function fetchAccountData(
   page: Page,
   startDate: Moment,
   accountID: string,
+  balance: number | undefined,
   options?: ScraperOptions,
 ): Promise<TransactionsAccount> {
   await waitUntilElementDisappear(page, '.loading-bar-spinner');
@@ -181,6 +208,7 @@ async function fetchAccountData(
 
   return {
     accountNumber: accountID,
+    balance,
     txns,
   };
 }
@@ -243,9 +271,11 @@ async function fetchAccounts(page: Page, startDate: Moment, options?: ScraperOpt
       await selectPortfolio(page, portfolioID);
     }
     await waitUntilElementFound(page, ACCOUNT_DETAILS_SELECTOR, true);
+    // Still on /main/home for this portfolio: read its checking balance before opening the statements.
+    const balance = await getCheckingBalance(page);
     await clickButton(page, ACCOUNT_DETAILS_SELECTOR);
     await waitUntilElementFound(page, '.statement-options .selected-item-top', true);
-    accounts.push(await fetchAccountData(page, startDate, portfolioID, options));
+    accounts.push(await fetchAccountData(page, startDate, portfolioID, balance, options));
   }
 
   return accounts;
