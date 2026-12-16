@@ -1,5 +1,5 @@
 import moment from 'moment/moment';
-import { getDebug } from '../helpers/debug';
+import { getDebug, maskIdentifier } from '../helpers/debug';
 import { fetchGraphql, fetchPost } from '../helpers/fetch';
 import { getRawTransaction } from '../helpers/transactions';
 import {
@@ -117,7 +117,7 @@ export default class OneZeroScraper extends BaseScraper<ScraperSpecificCredentia
       resultData: { deviceToken },
     } = deviceTokenResponse;
 
-    debug(`Sending OTP to phone number ${phoneNumber}`);
+    debug(`Sending OTP to phone number ${maskIdentifier(phoneNumber)}`);
 
     const otpPrepareResponse = await fetchPost(`${IDENTITY_SERVER_URL}/otp/prepare`, {
       factorValue: phoneNumber,
@@ -236,7 +236,7 @@ export default class OneZeroScraper extends BaseScraper<ScraperSpecificCredentia
     const movements = [];
 
     while (!movements.length || new Date(movements[0].movementTimestamp) >= startDate) {
-      debug(`Fetching transactions for account ${portfolio.portfolioNum}...`);
+      debug(`Fetching transactions for account ${maskIdentifier(portfolio.portfolioNum)}...`);
       const {
         movements: { movements: newMovements, pagination },
       }: { movements: { movements: Movement[]; pagination: QueryPagination } } = await fetchGraphql(
@@ -303,7 +303,7 @@ export default class OneZeroScraper extends BaseScraper<ScraperSpecificCredentia
 
     const plainString = text.replace(/\u202d/gi, '').trim();
     const hebrewSubStringsRanges = [...plainString.matchAll(HEBREW_WORDS_REGEX)];
-    const rangesToReverse = hebrewSubStringsRanges.map(str => ({ start: str.index!, end: str.index! + str[0].length }));
+    const rangesToReverse = hebrewSubStringsRanges.map(str => ({ start: str.index, end: str.index + str[0].length }));
     const out = [];
     let index = 0;
 

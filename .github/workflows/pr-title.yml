@@ -7,6 +7,8 @@ on:
 jobs:
   validate:
     runs-on: ubuntu-latest
+    # The job only reads the PR title from the event payload; it needs no token access.
+    permissions: {}
     steps:
       - name: install commitlint
         run: npm install -g @commitlint/cli @commitlint/config-angular
@@ -14,5 +16,9 @@ jobs:
         run: |
           echo "module.exports = {extends: ['@commitlint/config-angular']}" > commitlint.config.js
       - name: validate PR title
+        # Pass the title through an environment variable: expanding it inside the script
+        # would let a crafted PR title run arbitrary shell commands.
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
         run: |
-          echo "${{ github.event.pull_request.title }}" | commitlint
+          printf '%s\n' "$PR_TITLE" | commitlint

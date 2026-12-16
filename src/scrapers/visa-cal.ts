@@ -536,7 +536,12 @@ class VisaCalScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> 
       },
     );
 
-    debug('frames response for card %s: %O', card.cardUniqueId, frames);
+    debug(
+      'frames response for card %s: bank-issued group %s, cal-issued group %s',
+      card.cardUniqueId,
+      frames.result?.bankIssuedCards ? 'present' : 'missing',
+      frames.result?.calIssuedCards ? 'present' : 'missing',
+    );
 
     // Look for card-level frame in both calIssuedCards and bankIssuedCards
     const bankIssuedFrame = frames.result?.bankIssuedCards?.cardLevelFrames?.find(
@@ -569,7 +574,7 @@ class VisaCalScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> 
       accountGroup = frames.result.calIssuedCards;
     }
 
-    debug('searching for frame for card %s, found: %O', card.cardUniqueId, frame);
+    debug('searching for frame for card %s, found: %s', card.cardUniqueId, !!frame);
     debug('card type for card %s: %s', card.cardUniqueId, cardType);
 
     const balanceDate: string | null | undefined = frame?.nextDebitDate ?? accountGroup?.nextTotalDebitDateForAccount;
@@ -666,7 +671,11 @@ class VisaCalScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> 
 
     debug('return the scraped accounts');
 
-    debug(JSON.stringify(accounts, null, 2));
+    debug(
+      'returning %d accounts with %d transactions',
+      accounts.length,
+      accounts.reduce((sum, account) => sum + account.txns.length, 0),
+    );
     return {
       success: true,
       accounts,

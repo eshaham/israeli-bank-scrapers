@@ -8,6 +8,7 @@ import {
   waitUntilElementDisappear,
   waitUntilElementFound,
 } from '../helpers/elements-interactions';
+import { maskIdentifier } from '../helpers/debug';
 import { waitForNavigation } from '../helpers/navigation';
 import { getRawTransaction } from '../helpers/transactions';
 import { TransactionStatuses, TransactionTypes, type Transaction, type TransactionsAccount } from '../transactions';
@@ -225,7 +226,7 @@ async function selectPortfolio(page: Page, targetID: string) {
     },
     targetID,
   );
-  if (!clicked) throw new Error(`Portfolio option not found for ID: ${targetID}`);
+  if (!clicked) throw new Error(`Portfolio option not found for ID: ${maskIdentifier(targetID)}`);
   await waitUntilElementDisappear(page, '.loading-bar-spinner');
 }
 

@@ -1,7 +1,7 @@
 import moment from 'moment';
 import { type Page } from 'puppeteer';
 import { randomUUID } from 'crypto';
-import { getDebug } from '../helpers/debug';
+import { getDebug, maskIdentifier } from '../helpers/debug';
 import { fetchGetWithinPage, fetchPostWithinPage } from '../helpers/fetch';
 import { waitForRedirect } from '../helpers/navigation';
 import { waitUntil } from '../helpers/waiting';
@@ -225,7 +225,7 @@ async function fetchAccountData(page: Page, baseUrl: string, options: ScraperOpt
   const accounts: TransactionsAccount[] = [];
 
   for (const account of openAccountsInfo) {
-    debug('getting information for account %s', account.accountNumber);
+    debug('getting information for account %s', maskIdentifier(account.accountNumber));
     const accountNumber = `${account.bankNumber}-${account.branchNumber}-${account.accountNumber}`;
 
     const balance = await getAccountBalance(apiSiteUrl, page, accountNumber);
