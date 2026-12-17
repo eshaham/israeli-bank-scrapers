@@ -85,6 +85,8 @@ describe('fetchGetWithinPage', () => {
     const page = mockPage('not json', 200);
 
     await expect(fetchGetWithinPage(page, DATA_URL, true)).resolves.toBeNull();
+  });
+});
 
 const URL = 'https://example.com/api';
 const CLIENT_CERT = { cert: 'CERT', key: 'KEY' };
