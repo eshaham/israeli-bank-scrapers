@@ -1,5 +1,5 @@
 import moment from 'moment';
-import { type HTTPRequest, type Frame, type Page } from 'puppeteer';
+import { type HTTPRequest, type HTTPResponse, type Frame, type Page } from 'puppeteer';
 import { getDebug } from '../helpers/debug';
 import { clickButton, elementPresentOnPage, pageEval, waitUntilElementFound } from '../helpers/elements-interactions';
 import { fetchPost } from '../helpers/fetch';
@@ -34,6 +34,7 @@ const FRAMES_REQUEST_ENDPOINT = 'https://api.cal-online.co.il/Frames/api/Frames/
 const PENDING_TRANSACTIONS_REQUEST_ENDPOINT =
   'https://api.cal-online.co.il/Transactions/api/approvals/getClearanceRequests';
 const SSO_AUTHORIZATION_REQUEST_ENDPOINT = 'https://connect.cal-online.co.il/col-rest/calconnect/authentication/SSO';
+const AUTHENTICATION_REQUEST_PREFIX = 'https://connect.cal-online.co.il/col-rest/calconnect/authentication/';
 
 const InvalidPasswordMessage = 'שם המשתמש או הסיסמה שהוזנו שגויים';
 const ChangePasswordMessage = 'להחליף סיסמה';
@@ -269,6 +270,30 @@ async function hasInvalidPasswordError(page: Page) {
   return errorMessage === InvalidPasswordMessage;
 }
 
+async function isInvalidPasswordResponse(response: HTTPResponse): Promise<boolean> {
+  if (
+    !response.url().startsWith(AUTHENTICATION_REQUEST_PREFIX) ||
+    response.request().method() !== 'POST' ||
+    ![400, 401].includes(response.status())
+  ) {
+    return false;
+  }
+  let result;
+  try {
+    result = await response.json();
+  } catch (error) {
+    if (error instanceof SyntaxError) return false;
+    throw new Error('Could not read VisaCal authentication response');
+  }
+  if (result?.message === InvalidPasswordMessage) return true;
+  const passwordErrors = result?.modelState?.['req.Password'];
+  return (
+    response.status() === 400 &&
+    Array.isArray(passwordErrors) &&
+    passwordErrors.some(message => typeof message === 'string' && message.trim())
+  );
+}
+
 async function hasChangePasswordForm(page: Page) {
   // Check if any frame navigated to the change-password route
   const changePasswordFrame = page.frames().find(f => {
@@ -316,12 +341,13 @@ async function hasChangePasswordForm(page: Page) {
   return false;
 }
 
-function getPossibleLoginResults() {
+function getPossibleLoginResults(hasRejectedPassword: () => boolean) {
   debug('return possible login results');
   const urls: LoginOptions['possibleResults'] = {
     [LoginResults.Success]: [/dashboard/i],
     [LoginResults.InvalidPassword]: [
       async (options?: { page?: Page }) => {
+        if (hasRejectedPassword()) return true;
         const page = options?.page;
         if (!page) {
           return false;
@@ -482,6 +508,7 @@ class VisaCalScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> 
   }
 
   getLoginOptions(credentials: ScraperSpecificCredentials): LoginOptions {
+    let passwordRejected = false;
     this.authRequestPromise = this.page
       .waitForRequest(SSO_AUTHORIZATION_REQUEST_ENDPOINT, { timeout: 10_000 })
       .catch(e => {
@@ -491,13 +518,28 @@ class VisaCalScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> 
     return {
       loginUrl: `${LOGIN_URL}`,
       fields: createLoginFields(credentials),
-      submitButtonSelector: 'button[type="submit"]',
-      possibleResults: getPossibleLoginResults(),
+      possibleResults: getPossibleLoginResults(() => passwordRejected),
       checkReadiness: async () => waitUntilElementFound(this.page, '#ccLoginDesktopBtn'),
       preAction: this.openLoginPopup,
-      postAction: async () => {
+      submitButtonSelector: async () => {
+        const frame = await getLoginFrame(this.page);
+        const controller = new AbortController();
+        const navigation = waitForNavigation(this.page, { signal: controller.signal });
+        const rejection = this.page.waitForResponse(isInvalidPasswordResponse, {
+          signal: controller.signal,
+          timeout: 0,
+        });
         try {
-          await waitForNavigation(this.page);
+          try {
+            [passwordRejected] = await Promise.all([
+              Promise.race([navigation.then(() => false), rejection.then(() => true)]),
+              clickButton(frame, 'button[type="submit"]'),
+            ]);
+          } finally {
+            controller.abort();
+            await Promise.allSettled([navigation, rejection]);
+          }
+          if (passwordRejected) return;
           const currentUrl = await getCurrentUrl(this.page);
           if (currentUrl.endsWith('site-tutorial')) {
             await clickButton(this.page, 'button.btn-close');
@@ -512,6 +554,8 @@ class VisaCalScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> 
           throw e;
         }
       },
+      // Submission already waits for navigation or an explicit authentication rejection.
+      postAction: async () => {},
       userAgent: apiHeaders['User-Agent'],
     };
   }
