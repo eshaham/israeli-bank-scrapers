@@ -69,6 +69,31 @@ describe('OneZero scraper', () => {
     );
   });
 
+  test('scrape() returns the idToken from login() as persistentOtpToken', async () => {
+    const fakeOtpToken = makeFakeJwt({ tokenType: 'otpToken' });
+    const fakeIdToken = makeFakeJwt({ tokenType: 'idToken' });
+    jest
+      .spyOn(fetchHelpers, 'fetchPost')
+      .mockResolvedValueOnce({ resultData: { idToken: fakeIdToken } })
+      .mockResolvedValueOnce({ resultData: { accessToken: 'fake-access-token' } });
+    jest
+      .spyOn(OneZeroScraper.prototype as unknown as { fetchData: () => Promise<unknown> }, 'fetchData')
+      .mockResolvedValue({ success: true, accounts: [] });
+
+    const scraper = new OneZeroScraper({ ...testsConfig.options, companyId: COMPANY_ID });
+    const scrapeResult = await scraper.scrape({
+      email: 'e10s12@gmail.com',
+      password: 'some-password',
+      otpLongTermToken: fakeOtpToken,
+    });
+
+    expect(scrapeResult).toEqual({
+      success: true,
+      accounts: [],
+      persistentOtpToken: fakeIdToken,
+    });
+  });
+
   test('login() with a saved idToken in otpLongTermToken skips getIdToken and calls sessions/token directly', async () => {
     const fakeIdToken = makeFakeJwt({ tokenType: 'idToken' });
     const fetchPostSpy = jest

@@ -42,6 +42,11 @@ export class BaseScraper<TCredentials extends ScraperCredentials> implements Scr
     if (loginResult.success) {
       try {
         scrapeResult = await this.fetchData();
+        // Pass a reusable login token (e.g. One Zero's idToken) through to the caller,
+        // unless fetchData() already supplied one.
+        if (scrapeResult && loginResult.persistentOtpToken && !scrapeResult.persistentOtpToken) {
+          scrapeResult.persistentOtpToken = loginResult.persistentOtpToken;
+        }
       } catch (e) {
         scrapeResult =
           e instanceof TimeoutError ? createTimeoutError(e.message) : createGenericError((e as Error).message);
