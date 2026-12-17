@@ -146,9 +146,6 @@ type ScraperSpecificCredentials = { email: string; password: string } & (
   | {
       otpLongTermToken: string;
     }
-  | {
-      idToken: string;
-    }
 );
 
 export default class OneZeroScraper extends BaseScraper<ScraperSpecificCredentials> {
@@ -159,8 +156,7 @@ export default class OneZeroScraper extends BaseScraper<ScraperSpecificCredentia
   /**
    * Session token returned by `/v1/getIdToken`. Its JWT claims a ~10 year expiry, but OneZero
    * allows one active session, so a login in the OneZero mobile app revokes it.
-   * Reusing this token in `credentials.idToken` or `credentials.otpLongTermToken`
-   * allows subsequent logins to go directly to `/v1/sessions/token` without SMS OTP,
+   * Passing this token back as `credentials.otpLongTermToken` allows subsequent logins to go directly to `/v1/sessions/token` without SMS OTP,
    * until it is revoked; then login fails with `TwoFactorRetrieverMissing` and the
    * caller should clear the saved token and fall back to SMS OTP.
    */
@@ -235,7 +231,7 @@ export default class OneZeroScraper extends BaseScraper<ScraperSpecificCredentia
   }
 
   private async resolveOtpToken(
-    credentials: Exclude<ScraperSpecificCredentials, { idToken: string }>,
+    credentials: ScraperSpecificCredentials,
   ): Promise<ScraperGetLongTermTwoFactorTokenResult> {
     if ('otpLongTermToken' in credentials) {
       if (!credentials.otpLongTermToken) {
@@ -276,42 +272,34 @@ export default class OneZeroScraper extends BaseScraper<ScraperSpecificCredentia
   async login(credentials: ScraperSpecificCredentials): Promise<ScraperLoginResult> {
     let idToken: string;
 
-    if ('idToken' in credentials) {
-      if (!credentials.idToken) {
-        return createGenericError('Invalid idToken');
-      }
-      debug('Reusing saved idToken, skipping SMS verification');
-      idToken = credentials.idToken;
+    const otpTokenResult = await this.resolveOtpToken(credentials);
+    if (!otpTokenResult.success) {
+      return otpTokenResult;
+    }
+
+    if (isIdToken(otpTokenResult.longTermTwoFactorAuthToken)) {
+      debug('Reusing saved idToken from otpLongTermToken, skipping getIdToken');
+      idToken = otpTokenResult.longTermTwoFactorAuthToken;
     } else {
-      const otpTokenResult = await this.resolveOtpToken(credentials);
-      if (!otpTokenResult.success) {
-        return otpTokenResult;
+      debug('Requesting id token');
+      const getIdTokenResponse = await fetchPost(
+        `${IDENTITY_SERVER_URL}/getIdToken`,
+        {
+          otpSmsToken: otpTokenResult.longTermTwoFactorAuthToken,
+          email: credentials.email,
+          pass: credentials.password,
+          pinCode: '',
+        },
+        ONE_ZERO_HEADERS,
+        ONE_ZERO_CLIENT_CERT,
+      );
+
+      if (!getIdTokenResponse?.resultData?.idToken) {
+        const isSavedJwt = Boolean(parseJwtPayload(otpTokenResult.longTermTwoFactorAuthToken));
+        return mapIdentityError(getIdTokenResponse?.errorResponse?.type, isSavedJwt);
       }
 
-      if (isIdToken(otpTokenResult.longTermTwoFactorAuthToken)) {
-        debug('Reusing saved idToken from otpLongTermToken, skipping getIdToken');
-        idToken = otpTokenResult.longTermTwoFactorAuthToken;
-      } else {
-        debug('Requesting id token');
-        const getIdTokenResponse = await fetchPost(
-          `${IDENTITY_SERVER_URL}/getIdToken`,
-          {
-            otpSmsToken: otpTokenResult.longTermTwoFactorAuthToken,
-            email: credentials.email,
-            pass: credentials.password,
-            pinCode: '',
-          },
-          ONE_ZERO_HEADERS,
-          ONE_ZERO_CLIENT_CERT,
-        );
-
-        if (!getIdTokenResponse?.resultData?.idToken) {
-          const isSavedJwt = Boolean(parseJwtPayload(otpTokenResult.longTermTwoFactorAuthToken));
-          return mapIdentityError(getIdTokenResponse?.errorResponse?.type, isSavedJwt);
-        }
-
-        idToken = getIdTokenResponse.resultData.idToken;
-      }
+      idToken = getIdTokenResponse.resultData.idToken;
     }
 
     this.idToken = idToken;

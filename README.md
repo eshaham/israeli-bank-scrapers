@@ -227,7 +227,7 @@ result = {
 
 ### OneZero: reusing the login token
 
-OneZero's `longTermTwoFactorAuthToken` (the SMS `otpToken`) works for one login only. On that login the scraper exchanges it for an `idToken` and returns it as `persistentOtpToken`, from both `login()` and `scrape()`. Save that value and pass it as `idToken` next time to skip SMS:
+OneZero's `longTermTwoFactorAuthToken` (the SMS `otpToken`) works for one login only. On that login the scraper exchanges it for an `idToken` and returns it as `persistentOtpToken`, from both `login()` and `scrape()`. Save that value and pass it back as `otpLongTermToken` next time to skip SMS:
 
 ```node
 const result = await scraper.scrape({ email, password, otpLongTermToken });
@@ -236,7 +236,7 @@ if (result.persistentOtpToken) {
 }
 
 // Next sync
-const next = await scraper.scrape({ email, password, idToken: loadToken() });
+const next = await scraper.scrape({ email, password, otpLongTermToken: loadToken() });
 if (next.errorType === 'TWO_FACTOR_RETRIEVER_MISSING') {
   clearToken(); // the saved token was revoked
   // fall back to SMS verification (Option 1 or 2 above)

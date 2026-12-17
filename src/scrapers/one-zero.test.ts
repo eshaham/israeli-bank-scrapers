@@ -30,7 +30,6 @@ describe('OneZero scraper', () => {
     expect(SCRAPERS.oneZero.loginFields).toContain('otpCodeRetriever');
     expect(SCRAPERS.oneZero.loginFields).toContain('phoneNumber');
     expect(SCRAPERS.oneZero.loginFields).toContain('otpLongTermToken');
-    expect(SCRAPERS.oneZero.loginFields).toContain('idToken');
   });
 
   test('login() exchanges otpToken for idToken and returns idToken as persistentOtpToken', async () => {
@@ -120,29 +119,30 @@ describe('OneZero scraper', () => {
     );
   });
 
-  test('login() with credentials.idToken skips SMS verification and goes straight to sessions/token', async () => {
+  test('login() returns TwoFactorRetrieverMissing when sessions/token rejects a revoked saved idToken', async () => {
+    const revokedIdToken = makeFakeJwt({ tokenType: 'idToken' });
     const fetchPostSpy = jest
       .spyOn(fetchHelpers, 'fetchPost')
-      .mockResolvedValueOnce({ resultData: { accessToken: 'fake-access-token' } });
+      .mockResolvedValueOnce({ errorResponse: { type: 'ErrorIdTokenRevoke' } });
 
     const scraper = new OneZeroScraper({ ...testsConfig.options, companyId: COMPANY_ID });
     const loginResult = await scraper.login({
       email: 'e10s12@gmail.com',
       password: 'some-password',
-      idToken: 'saved-id-token',
+      otpLongTermToken: revokedIdToken,
     });
 
     expect(loginResult).toEqual({
-      success: true,
-      persistentOtpToken: 'saved-id-token',
+      success: false,
+      errorType: ScraperErrorTypes.TwoFactorRetrieverMissing,
+      errorMessage: expect.stringContaining('SMS OTP verification is required'),
     });
-    expect(scraper.idToken).toBe('saved-id-token');
     expect(fetchPostSpy).toHaveBeenCalledTimes(1);
     expect(fetchPostSpy).toHaveBeenCalledWith(
       'https://identity.tfd-bank.com/v1/sessions/token',
-      expect.objectContaining({ idToken: 'saved-id-token' }),
-      expect.objectContaining({ 'User-Agent': expect.stringContaining('ONEZEROIL') }),
-      expect.objectContaining({ cert: expect.any(String), key: expect.any(String) }),
+      expect.objectContaining({ idToken: revokedIdToken }),
+      expect.anything(),
+      expect.anything(),
     );
   });
 
