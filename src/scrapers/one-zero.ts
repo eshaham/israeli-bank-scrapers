@@ -157,9 +157,12 @@ export default class OneZeroScraper extends BaseScraper<ScraperSpecificCredentia
   private accessToken?: string;
 
   /**
-   * Long-lived (~10 year) device-bound token returned by `/v1/getIdToken`.
+   * Session token returned by `/v1/getIdToken`. Its JWT claims a ~10 year expiry, but OneZero
+   * allows one active session, so a login in the OneZero mobile app revokes it.
    * Reusing this token in `credentials.idToken` or `credentials.otpLongTermToken`
-   * allows subsequent logins to go directly to `/v1/sessions/token` without SMS OTP.
+   * allows subsequent logins to go directly to `/v1/sessions/token` without SMS OTP,
+   * until it is revoked; then login fails with `TwoFactorRetrieverMissing` and the
+   * caller should clear the saved token and fall back to SMS OTP.
    */
   public idToken?: string;
 
