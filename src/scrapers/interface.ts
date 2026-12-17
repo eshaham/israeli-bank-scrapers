@@ -187,6 +187,7 @@ export interface ScraperScrapingResult {
   futureDebits?: FutureDebit[];
   errorType?: ScraperErrorTypes;
   errorMessage?: string; // only on success=false
+  persistentOtpToken?: string; // reusable login token from login(), when the scraper has one
 }
 
 export interface Scraper<TCredentials extends ScraperCredentials> {

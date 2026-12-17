@@ -225,6 +225,26 @@ result = {
  */
 ```
 
+### OneZero: reusing the login token
+
+OneZero's `longTermTwoFactorAuthToken` (the SMS `otpToken`) works for one login only. On that login the scraper exchanges it for an `idToken` and returns it as `persistentOtpToken`, from both `login()` and `scrape()`. Save that value and pass it back as `otpLongTermToken` next time to skip SMS:
+
+```node
+const result = await scraper.scrape({ email, password, otpLongTermToken });
+if (result.persistentOtpToken) {
+  saveToken(result.persistentOtpToken);
+}
+
+// Next sync
+const next = await scraper.scrape({ email, password, otpLongTermToken: loadToken() });
+if (next.errorType === 'TWO_FACTOR_RETRIEVER_MISSING') {
+  clearToken(); // the saved token was revoked
+  // fall back to SMS verification (Option 1 or 2 above)
+}
+```
+
+The `idToken` is a session token, not a refresh token. OneZero allows one active session, so logging in to the OneZero mobile app revokes it. Expect to verify by SMS again after every login in the app.
+
 # Getting deployed version of latest changes in master
 This library is deployed automatically to NPM with any change merged into the master branch. 
 
