@@ -281,9 +281,8 @@ async function isInvalidPasswordResponse(response: HTTPResponse): Promise<boolea
   let result;
   try {
     result = await response.json();
-  } catch (error) {
-    if (error instanceof SyntaxError) return false;
-    throw new Error('Could not read VisaCal authentication response');
+  } catch {
+    return false;
   }
   if (result?.message === InvalidPasswordMessage) return true;
   const passwordErrors = result?.modelState?.['req.Password'];

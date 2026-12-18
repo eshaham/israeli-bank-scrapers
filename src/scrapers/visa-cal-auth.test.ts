@@ -109,6 +109,19 @@ describe('VisaCal authentication responses', () => {
     context.expectStopped();
   });
 
+  it('continues successful navigation when an authentication response body cannot be read', async () => {
+    const unreadableResponse = Object.assign(response(400, {}), {
+      json: () => Promise.reject(new Error('Synthetic body-read failure.')),
+    });
+    const context = setup(async matches => {
+      expect(await matches(unreadableResponse)).toBe(false);
+      context.succeed();
+    });
+
+    await expect(context.scraper.login(credentials)).resolves.toMatchObject({ success: true });
+    context.expectStopped();
+  });
+
   it('cleans up both waiters when submission fails', async () => {
     const context = setup(() => Promise.reject(new Error('Synthetic submit failure.')));
     await expect(context.scraper.login(credentials)).rejects.toThrow('Synthetic submit failure.');
