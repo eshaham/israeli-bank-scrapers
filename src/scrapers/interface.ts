@@ -27,7 +27,9 @@ export type OptInFeatures =
   | 'mizrahi:pendingIfNoIdentifier'
   | 'mizrahi:pendingIfHasGenericDescription'
   | 'mizrahi:pendingIfTodayTransaction'
-  | 'mizrahi:compositeTransactionIdentifier';
+  | 'mizrahi:compositeTransactionIdentifier'
+  /** Compose Beinleumi-group identifiers from the full reference, date, amount, status, and description. */
+  | 'beinleumi-group:compositeTransactionIdentifier';
 
 export interface FutureDebit {
   amount: number;

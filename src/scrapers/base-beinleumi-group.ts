@@ -79,13 +79,36 @@ function getTxnAmount(txn: ScrapedTransaction) {
   return (Number.isNaN(credit) ? 0 : credit) - (Number.isNaN(debit) ? 0 : debit);
 }
 
-function convertTransactions(txns: ScrapedTransaction[], options?: ScraperOptions): Transaction[] {
+export function getTransactionIdentifier(
+  txn: ScrapedTransaction,
+  compositeTransactionIdentifier: boolean = false,
+  accountNumber?: string,
+): string | number | undefined {
+  if (compositeTransactionIdentifier) {
+    // The bank reference is not always unique and can contain letters, which parseInt drops.
+    // Compose the opt-in identifier from every stable field the bank sends for the row, so two
+    // transactions that share a numeric prefix (or have no reference at all) do not collide.
+    // Status is intentionally excluded, so a transaction keeps its identifier when it moves from
+    // pending to completed between scrapes.
+    return [accountNumber || '', txn.reference || '', txn.date, getTxnAmount(txn), txn.description].join('_');
+  }
+  return txn.reference ? parseInt(txn.reference, 10) : undefined;
+}
+
+function convertTransactions(
+  txns: ScrapedTransaction[],
+  options?: ScraperOptions,
+  accountNumber?: string,
+): Transaction[] {
+  const compositeTransactionIdentifier = options?.optInFeatures?.includes(
+    'beinleumi-group:compositeTransactionIdentifier',
+  );
   return txns.map((txn): Transaction => {
     const convertedDate = moment(txn.date, DATE_FORMAT).toISOString();
     const convertedAmount = getTxnAmount(txn);
     const result: Transaction = {
       type: TransactionTypes.Normal,
-      identifier: txn.reference ? parseInt(txn.reference, 10) : undefined,
+      identifier: getTransactionIdentifier(txn, compositeTransactionIdentifier, accountNumber),
       date: convertedDate,
       processedDate: convertedDate,
       originalAmount: convertedAmount,
@@ -252,6 +275,7 @@ async function scrapeTransactions(
   transactionStatus: TransactionStatuses,
   needToPaginate: boolean,
   options?: ScraperOptions,
+  accountNumber?: string,
 ) {
   const txns = [];
   let hasNextPage = false;
@@ -267,10 +291,10 @@ async function scrapeTransactions(
     }
   } while (hasNextPage);
 
-  return convertTransactions(txns, options);
+  return convertTransactions(txns, options, accountNumber);
 }
 
-async function getAccountTransactions(page: Page | Frame, options?: ScraperOptions) {
+async function getAccountTransactions(page: Page | Frame, options?: ScraperOptions, accountNumber?: string) {
   await Promise.race([
     waitUntilElementFound(page, "div[id*='divTable']", false),
     waitUntilElementFound(page, `.${ERROR_MESSAGE_CLASS}`, false),
@@ -287,6 +311,7 @@ async function getAccountTransactions(page: Page | Frame, options?: ScraperOptio
     TransactionStatuses.Pending,
     false,
     options,
+    accountNumber,
   );
   const completedTxns = await scrapeTransactions(
     page,
@@ -294,6 +319,7 @@ async function getAccountTransactions(page: Page | Frame, options?: ScraperOptio
     TransactionStatuses.Completed,
     true,
     options,
+    accountNumber,
   );
   const txns = [...pendingTxns, ...completedTxns];
   return txns;
@@ -324,7 +350,7 @@ async function fetchAccountData(page: Page | Frame, startDate: Moment, options?:
   const accountNumber = await getAccountNumber(page);
   const balance = await getCurrentBalance(page);
   await searchByDates(page, startDate);
-  const txns = await getAccountTransactions(page, options);
+  const txns = await getAccountTransactions(page, options, accountNumber);
 
   return {
     accountNumber,
