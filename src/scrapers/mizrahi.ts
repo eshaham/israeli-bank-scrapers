@@ -1,6 +1,7 @@
 import moment from 'moment';
 import { type Frame, type HTTPRequest, type Page } from 'puppeteer';
 import { SHEKEL_CURRENCY } from '../constants';
+import { parseAmount } from '../helpers/amounts';
 import {
   pageEvalAll,
   waitUntilElementDisappear,
@@ -281,7 +282,7 @@ async function extractPendingTransactions(page: Frame): Promise<Transaction[]> {
   return pendingTxn
     .map(([dateStr, description, incomeAmountStr, amountStr]) => ({
       date: moment(dateStr, 'DD/MM/YY').toISOString(),
-      amount: parseFloat(amountStr.replaceAll(',', '')),
+      amount: parseAmount(amountStr),
       description,
       incomeAmountStr, // TODO: handle incomeAmountStr once we know the sign of it
     }))
