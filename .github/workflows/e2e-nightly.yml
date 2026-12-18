@@ -1,0 +1,105 @@
+name: e2e-nightly
+
+on:
+  workflow_dispatch:
+    inputs:
+      companies:
+        description: 'Optional scraper test path regex, e.g. "hapoalim|leumi" (empty runs everything)'
+        required: false
+        default: ''
+  schedule:
+    - cron: '0 4 * * *'
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: e2e-nightly
+  cancel-in-progress: false
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: e2e
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Prepare test configuration
+        id: config
+        env:
+          E2E_TESTS_CONFIG: ${{ secrets.E2E_TESTS_CONFIG }}
+        run: |
+          if [ -n "$E2E_TESTS_CONFIG" ]; then
+            printf '%s' "$E2E_TESTS_CONFIG" > src/tests/.tests-config.js
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+            {
+              echo "### Nightly E2E: live accounts configured"
+              echo
+              echo "Running the suite with the \`E2E_TESTS_CONFIG\` secret from the \`e2e\` environment."
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            {
+              echo "### Nightly E2E: no live accounts configured"
+              echo
+              echo "The \`E2E_TESTS_CONFIG\` secret is not set on the \`e2e\` environment."
+              echo "The suite still runs, but every live credential test is skipped."
+              echo "Add dedicated test accounts (never personal accounts) to make this a real canary."
+            } >> "$GITHUB_STEP_SUMMARY"
+            npx ncp src/tests/.tests-config.tpl.js src/tests/.tests-config.js
+          fi
+
+      - name: Run the suite
+        env:
+          COMPANIES: ${{ github.event.inputs.companies }}
+        run: |
+          if [ -n "$COMPANIES" ]; then
+            npx jest --ci --runInBand --testPathPattern "$COMPANIES"
+          else
+            npx jest --ci --runInBand
+          fi
+
+      - name: Report failure
+        if: failure()
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const title = 'Nightly real-account E2E failed';
+            const marker = '<!-- e2e-nightly-failure -->';
+            const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const body = [
+              marker,
+              'The scheduled real-account E2E run failed.',
+              '',
+              `- Run: ${runUrl}`,
+              `- Commit: ${context.sha}`,
+              '',
+              'No logs, account data, or screenshots are attached. Reproduce locally with the `e2e` environment secret and the same commit.',
+              'If failures repeat, open a canary report instead of adding more comments here.',
+            ].join('\n');
+            const { data: open } = await github.rest.issues.listForRepo({
+              ...context.repo,
+              state: 'open',
+              per_page: 100,
+            });
+            const existing = open.find(issue => !issue.pull_request && issue.title === title);
+            if (existing) {
+              await github.rest.issues.createComment({
+                ...context.repo,
+                issue_number: existing.number,
+                body,
+              });
+            } else {
+              await github.rest.issues.create({ ...context.repo, title, body });
+            }
