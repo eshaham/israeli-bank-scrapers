@@ -183,6 +183,12 @@ Opt in features are usually used for breaking changes that are not enabled by de
 
 See the [OptInFeatures](https://github.com/eshaham/israeli-bank-scrapers/blob/master/src/scrapers/interface.ts#:~:text=export-,type%20OptInFeatures) interface for available features.
 
+#### Max website login fallback
+
+Set `optInFeatures: ['max:websiteLoginFallback']` to try the Max website once if the API sign-in request returns HTTP 400. This may submit your credentials a second time. Invalid-password results, failed sign-out requests and other HTTP errors do not trigger the fallback. The default remains API-only.
+
+If Max presents a CAPTCHA, use `showBrowser: true` and complete it in the browser. Set `defaultTimeout: 180000` to allow up to three minutes for the login form to appear. The fallback uses the existing browser session.
+
 ## Two-Factor Authentication Scrapers
 
 Some companies require two-factor authentication, and as such the scraper cannot be fully automated. When using the relevant scrapers, you have two options:
