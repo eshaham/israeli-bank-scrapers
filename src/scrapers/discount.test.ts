@@ -1,4 +1,4 @@
-import DiscountScraper from './discount';
+import DiscountScraper, { navigateOrErrorLabel } from './discount';
 import { maybeTestCompanyAPI, extendAsyncTimeout, getTestsConfig, exportTransactions } from '../tests/tests-utils';
 import { SCRAPERS } from '../definitions';
 import { LoginResults } from './base-scraper-with-browser';
@@ -9,6 +9,26 @@ const testsConfig = getTestsConfig();
 describe('Discount legacy scraper', () => {
   beforeAll(() => {
     extendAsyncTimeout(); // The default timeout is 5 seconds per async test, this function extends the timeout value
+  });
+
+  it('should resolve when the post-login navigation completes', async () => {
+    const page = {
+      waitForNavigation: jest.fn().mockResolvedValue(null),
+      waitForSelector: jest.fn().mockReturnValue(new Promise(() => {})),
+    };
+
+    await expect(navigateOrErrorLabel(page as any)).resolves.toBeUndefined();
+    expect(page.waitForSelector).toHaveBeenCalledWith('#general-error', { visible: true, timeout: undefined });
+  });
+
+  it('should resolve as soon as a visible login error label appears', async () => {
+    const page = {
+      waitForNavigation: jest.fn().mockReturnValue(new Promise(() => {})),
+      waitForSelector: jest.fn().mockResolvedValue({}),
+    };
+
+    await expect(navigateOrErrorLabel(page as any)).resolves.toBeUndefined();
+    expect(page.waitForSelector).toHaveBeenCalledWith('#general-error', { visible: true, timeout: undefined });
   });
 
   test('should expose login fields in scrapers constant', () => {

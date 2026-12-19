@@ -133,12 +133,8 @@ async function fetchAccountData(page: Page, options: ScraperOptions): Promise<Sc
   return accountData;
 }
 
-async function navigateOrErrorLabel(page: Page) {
-  try {
-    await waitForNavigation(page);
-  } catch (e) {
-    await waitUntilElementFound(page, '#general-error', false, 100);
-  }
+export async function navigateOrErrorLabel(page: Page) {
+  await Promise.race([waitForNavigation(page), waitUntilElementFound(page, '#general-error', true)]);
 }
 
 function getPossibleLoginResults(): PossibleLoginResults {
