@@ -115,9 +115,9 @@ function convertTransactions(txns: ScrapedTransaction[], options?: ScraperOption
   });
 }
 
-async function getRestContext(page: Page) {
+export async function getRestContext(page: Page) {
   await waitUntil(() => {
-    return page.evaluate(() => !!window.bnhpApp);
+    return page.evaluate(() => !!window.bnhpApp?.restContext);
   }, 'waiting for app data load');
 
   const result = await page.evaluate(() => {
