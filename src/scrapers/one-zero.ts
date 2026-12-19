@@ -232,7 +232,7 @@ export default class OneZeroScraper extends BaseScraper<ScraperSpecificCredentia
   private async fetchPortfolioMovements(portfolio: Portfolio, startDate: Date): Promise<TransactionsAccount> {
     // TODO: Find out if we need the other accounts, there seems to always be one
     const account = portfolio.accounts[0];
-    let cursor = null;
+    let cursor: string | null = null;
     const movements = [];
 
     while (!movements.length || new Date(movements[0].movementTimestamp) >= startDate) {
@@ -254,8 +254,14 @@ export default class OneZeroScraper extends BaseScraper<ScraperSpecificCredentia
         { authorization: `Bearer ${this.accessToken}` },
       );
 
+      const nextCursor: string | null = pagination?.cursor ?? null;
+      if (!newMovements.length || (movements.length > 0 && nextCursor === cursor)) {
+        debug('No new movements or cursor did not advance; stopping pagination');
+        break;
+      }
+
       movements.unshift(...newMovements);
-      cursor = pagination.cursor;
+      cursor = nextCursor;
       if (!pagination.hasMore) {
         break;
       }
