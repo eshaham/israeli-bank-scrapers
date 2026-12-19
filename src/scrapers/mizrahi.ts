@@ -316,6 +316,11 @@ function describeError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+export async function getOpenPickerAccountsCount(page: Page): Promise<number> {
+  await page.waitForSelector(accountDropDownItemSelector, { timeout: 30000 });
+  return (await page.$$(accountDropDownItemSelector)).length;
+}
+
 export async function selectAccountFromPicker(page: Page, index: number): Promise<void> {
   const items = await page.$$(accountDropDownItemSelector);
   if (items.length === 0) {
@@ -366,7 +371,7 @@ class MizrahiScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> 
   async fetchData() {
     await this.page.$eval('#dropdownBasic, .item', el => (el as HTMLElement).click());
 
-    const numOfAccounts = (await this.page.$$(accountDropDownItemSelector)).length;
+    const numOfAccounts = await getOpenPickerAccountsCount(this.page);
 
     const { accounts, errors } = await scrapeAccounts(
       numOfAccounts,

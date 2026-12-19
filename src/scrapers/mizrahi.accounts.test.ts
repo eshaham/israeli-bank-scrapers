@@ -1,4 +1,4 @@
-import { selectAccountFromPicker, scrapeAccounts } from './mizrahi';
+import { getOpenPickerAccountsCount, scrapeAccounts, selectAccountFromPicker } from './mizrahi';
 
 const ACCOUNT_ITEM_SELECTOR = '#AccountPicker .item';
 
@@ -57,6 +57,16 @@ describe('Mizrahi scrapeAccounts', () => {
 });
 
 describe('Mizrahi selectAccountFromPicker', () => {
+  test('waits for picker items to render before counting accounts', async () => {
+    const page = {
+      waitForSelector: jest.fn().mockResolvedValue({}),
+      $$: jest.fn().mockResolvedValue([{}, {}, {}]),
+    };
+
+    await expect(getOpenPickerAccountsCount(page as any)).resolves.toBe(3);
+    expect(page.waitForSelector).toHaveBeenCalledWith(ACCOUNT_ITEM_SELECTOR, { timeout: 30000 });
+  });
+
   test('opens the picker only when it is closed', async () => {
     const page = {
       $$: jest.fn().mockResolvedValue([{}, {}]),
