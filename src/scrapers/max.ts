@@ -1,4 +1,4 @@
-import moment, { type Moment } from 'moment';
+import { ilMoment, type Moment } from '../helpers/dates';
 import { type Page } from 'puppeteer';
 import { DOLLAR_CURRENCY, EURO_CURRENCY, SHEKEL_CURRENCY } from '../constants';
 import getAllMonthMoments from '../helpers/dates';
@@ -263,7 +263,7 @@ export function getMemo({
 
 function mapTransaction(rawTransaction: ScrapedTransaction, options?: ScraperOptions): Transaction {
   const isPending = rawTransaction.paymentDate === null;
-  const processedDate = moment(isPending ? rawTransaction.purchaseDate : rawTransaction.paymentDate).toISOString();
+  const processedDate = ilMoment(isPending ? rawTransaction.purchaseDate : rawTransaction.paymentDate).toISOString();
   const status = isPending ? TransactionStatuses.Pending : TransactionStatuses.Completed;
 
   const installments = getInstallmentsInfo(rawTransaction.comments);
@@ -273,7 +273,7 @@ function mapTransaction(rawTransaction: ScrapedTransaction, options?: ScraperOpt
 
   const result: Transaction = {
     type: getTransactionType(rawTransaction.planName, rawTransaction.planTypeId),
-    date: moment(rawTransaction.purchaseDate).toISOString(),
+    date: ilMoment(rawTransaction.purchaseDate).toISOString(),
     processedDate,
     originalAmount: -rawTransaction.originalAmount,
     originalCurrency: rawTransaction.originalCurrency,
@@ -335,7 +335,7 @@ function addResult(allResults: Record<string, Transaction[]>, result: Record<str
 
 function prepareTransactions(
   txns: Transaction[],
-  startMoment: moment.Moment,
+  startMoment: Moment,
   combineInstallments: boolean,
   enableTransactionsFilterByDate: boolean,
 ) {
@@ -352,10 +352,10 @@ function prepareTransactions(
 
 async function fetchTransactions(page: Page, options: ScraperOptions) {
   const futureMonthsToScrape = options.futureMonthsToScrape ?? 1;
-  const defaultStartMoment = moment().subtract(1, 'years');
-  const startMomentLimit = moment().subtract(4, 'years');
+  const defaultStartMoment = ilMoment().subtract(1, 'years');
+  const startMomentLimit = ilMoment().subtract(4, 'years');
   const startDate = options.startDate || defaultStartMoment.toDate();
-  const startMoment = moment.max(startMomentLimit, moment(startDate));
+  const startMoment = ilMoment.max(startMomentLimit, ilMoment(startDate));
   const allMonths = getAllMonthMoments(startMoment, futureMonthsToScrape);
 
   await loadCategories(page);

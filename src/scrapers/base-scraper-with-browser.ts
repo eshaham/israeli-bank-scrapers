@@ -5,7 +5,7 @@ import { clickButton, fillInput, waitUntilElementFound } from '../helpers/elemen
 import { getCurrentUrl, waitForNavigation } from '../helpers/navigation';
 import { BaseScraper } from './base-scraper';
 import { ScraperErrorTypes } from './errors';
-import { type ScraperCredentials, type ScraperScrapingResult } from './interface';
+import { type ScraperCredentials, type ScraperLoginResult, type ScraperScrapingResult } from './interface';
 
 const debug = getDebug('base-scraper-with-browser');
 
@@ -25,7 +25,7 @@ export type LoginResults =
   | LoginBaseResults;
 
 export type PossibleLoginResults = {
-  [key in LoginResults]?: (string | RegExp | ((options?: { page?: Page }) => Promise<boolean>))[];
+  [key in LoginResults]?: (string | RegExp | ((options?: { page?: Page; value?: string }) => Promise<boolean>))[];
 };
 
 export interface LoginOptions {
@@ -101,19 +101,17 @@ class BaseScraperWithBrowser<TCredentials extends ScraperCredentials> extends Ba
   async initialize() {
     await super.initialize();
     debug('initialize scraper');
-    this.emitProgress(ScraperProgressTypes.Initializing);
 
     const page = await this.initializePage();
-    await page.setCacheEnabled(false); // Clear cache and avoid 300's response status
-
-    if (!page) {
-      debug('failed to initiate a browser page, exit');
-      return;
-    }
-
     this.page = page;
 
-    this.cleanups.push(() => page.close());
+    // Register the page cleanup before any page operation can fail, so a partial
+    // initialization still closes the page that was already created.
+    this.cleanups.push(async () => {
+      await page.close();
+    });
+
+    await page.setCacheEnabled(false); // Clear cache and avoid 300's response status
 
     if (this.options.defaultTimeout) {
       this.page.setDefaultTimeout(this.options.defaultTimeout);
@@ -232,7 +230,7 @@ class BaseScraperWithBrowser<TCredentials extends ScraperCredentials> extends Ba
     }
   }
 
-  async login(credentials: ScraperCredentials): Promise<ScraperScrapingResult> {
+  async login(credentials: ScraperCredentials): Promise<ScraperLoginResult> {
     if (!credentials || !this.page) {
       return createGeneralError();
     }
@@ -286,23 +284,27 @@ class BaseScraperWithBrowser<TCredentials extends ScraperCredentials> extends Ba
     return this.handleLoginResult(loginResult);
   }
 
-  async terminate(_success: boolean) {
-    debug(`terminating browser with success = ${_success}`);
+  async terminate(success: boolean) {
+    debug(`terminating browser with success = ${success}`);
     this.emitProgress(ScraperProgressTypes.Terminating);
 
-    if (!_success && !!this.options.storeFailureScreenShotPath) {
+    if (!success && this.options.storeFailureScreenShotPath && this.page) {
       debug(`create a snapshot before terminated in ${this.options.storeFailureScreenShotPath}`);
-      await this.page.screenshot({
-        path: this.options.storeFailureScreenShotPath,
-        fullPage: true,
-      });
+      try {
+        await this.page.screenshot({
+          path: this.options.storeFailureScreenShotPath,
+          fullPage: true,
+        });
+      } catch (e) {
+        debug(`failed to store failure screenshot: ${(e as Error).message}`);
+      }
     }
 
     await Promise.all(this.cleanups.reverse().map(safeCleanup));
     this.cleanups = [];
   }
 
-  private handleLoginResult(loginResult: LoginResults) {
+  private handleLoginResult(loginResult: LoginResults): ScraperLoginResult {
     switch (loginResult) {
       case LoginResults.Success:
         this.emitProgress(ScraperProgressTypes.LoginSuccess);

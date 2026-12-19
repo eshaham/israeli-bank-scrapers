@@ -1,4 +1,4 @@
-import moment from 'moment';
+import { ilMoment } from '../helpers/dates';
 import { type Frame, type HTTPRequest, type Page } from 'puppeteer';
 import { SHEKEL_CURRENCY } from '../constants';
 import {
@@ -128,9 +128,9 @@ function getPossibleLoginResults(page: Page): PossibleLoginResults {
 }
 
 function getStartMoment(optionsStartDate: Date) {
-  const defaultStartMoment = moment().subtract(1, 'years');
+  const defaultStartMoment = ilMoment().subtract(1, 'years');
   const startDate = optionsStartDate || defaultStartMoment.toDate();
-  return moment.max(defaultStartMoment, moment(startDate));
+  return ilMoment.max(defaultStartMoment, ilMoment(startDate));
 }
 
 async function getExtraTransactionDetails(
@@ -141,8 +141,8 @@ async function getExtraTransactionDetails(
   try {
     debug('getExtraTransactionDetails for item:', item);
     if (item.MC02ShowDetailsEZ === '1') {
-      const tarPeula = moment(item.MC02PeulaTaaEZ);
-      const tarErech = moment(item.MC02ErehTaaEZ);
+      const tarPeula = ilMoment(item.MC02PeulaTaaEZ);
+      const tarErech = ilMoment(item.MC02ErehTaaEZ);
 
       const params = {
         inKodGorem: item.MC02KodGoremEZ,
@@ -186,7 +186,7 @@ function createDataFromRequest(request: HTTPRequest, optionsStartDate: Date) {
   const data = JSON.parse(request.postData() || '{}');
 
   data.inFromDate = getStartMoment(optionsStartDate).format(DATE_FORMAT);
-  data.inToDate = moment().format(DATE_FORMAT);
+  data.inToDate = ilMoment().format(DATE_FORMAT);
   data.table.maxRow = MAX_ROWS_PER_REQUEST;
 
   return data;
@@ -240,7 +240,7 @@ async function convertTransactions(
     txns.map(async row => {
       const moreDetails = await getMoreDetails(row);
 
-      const txnDate = moment(row.MC02PeulaTaaEZ, moment.HTML5_FMT.DATETIME_LOCAL_SECONDS).toISOString();
+      const txnDate = ilMoment(row.MC02PeulaTaaEZ, ilMoment.HTML5_FMT.DATETIME_LOCAL_SECONDS).toISOString();
 
       const result: Transaction = {
         type: TransactionTypes.Normal,
@@ -280,7 +280,7 @@ async function extractPendingTransactions(page: Frame): Promise<Transaction[]> {
 
   return pendingTxn
     .map(([dateStr, description, incomeAmountStr, amountStr]) => ({
-      date: moment(dateStr, 'DD/MM/YY').toISOString(),
+      date: ilMoment(dateStr, 'DD/MM/YY').toISOString(),
       amount: parseFloat(amountStr.replaceAll(',', '')),
       description,
       incomeAmountStr, // TODO: handle incomeAmountStr once we know the sign of it
@@ -411,7 +411,7 @@ class MizrahiScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> 
 
     // workaround for a bug which the bank's API returns transactions before the requested start date
     const startMoment = getStartMoment(this.options.startDate);
-    const oshTxnAfterStartDate = oshTxn.filter(txn => moment(txn.date).isSameOrAfter(startMoment));
+    const oshTxnAfterStartDate = oshTxn.filter(txn => ilMoment(txn.date).isSameOrAfter(startMoment));
 
     const pendingTxn = await this.getPendingTransactions();
     const allTxn = oshTxnAfterStartDate.concat(pendingTxn);

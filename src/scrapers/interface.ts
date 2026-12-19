@@ -3,24 +3,36 @@ import { type CompanyTypes, type ScraperProgressTypes } from '../definitions';
 import { type TransactionsAccount } from '../transactions';
 import { type ErrorResult, type ScraperErrorTypes } from './errors';
 
-// TODO: Remove this type when the scraper 'factory' will return concrete scraper types
-// Instead of a generic interface (which in turn uses this type)
-export type ScraperCredentials =
-  | { userCode: string; password: string }
-  | { username: string; password: string }
-  | { id: string; password: string }
-  | { id: string; password: string; num: string }
-  | { id: string; password: string; card6Digits: string }
-  | { username: string; nationalID: string; password: string }
-  | ({ email: string; password: string } & (
-      | {
-          otpCodeRetriever: () => Promise<string>;
-          phoneNumber: string;
-        }
-      | {
-          otpLongTermToken: string;
-        }
-    ));
+export type CompanyCredentials = {
+  [CompanyTypes.hapoalim]: { userCode: string; password: string };
+  [CompanyTypes.leumi]: { username: string; password: string };
+  [CompanyTypes.beyahadBishvilha]: { id: string; password: string };
+  [CompanyTypes.mizrahi]: { username: string; password: string };
+  [CompanyTypes.discount]: { id: string; password: string; num: string };
+  [CompanyTypes.mercantile]: { id: string; password: string; num: string };
+  [CompanyTypes.otsarHahayal]: { username: string; password: string };
+  [CompanyTypes.visaCal]: { username: string; password: string };
+  [CompanyTypes.max]: { username: string; password: string };
+  [CompanyTypes.isracard]: { id: string; password: string; card6Digits: string };
+  [CompanyTypes.amex]: { id: string; password: string; card6Digits: string };
+  [CompanyTypes.union]: { username: string; password: string };
+  [CompanyTypes.beinleumi]: { username: string; password: string };
+  [CompanyTypes.massad]: { username: string; password: string };
+  [CompanyTypes.yahav]: { username: string; password: string; nationalID: string };
+  [CompanyTypes.oneZero]: { email: string; password: string } & (
+    | {
+        otpCodeRetriever: () => Promise<string>;
+        phoneNumber: string;
+      }
+    | {
+        otpLongTermToken: string;
+      }
+  );
+  [CompanyTypes.behatsdaa]: { id: string; password: string };
+  [CompanyTypes.pagi]: { username: string; password: string };
+};
+
+export type ScraperCredentials = CompanyCredentials[keyof CompanyCredentials];
 
 export type OptInFeatures =
   | 'isracard-amex:skipAdditionalTransactionInformation'
@@ -94,11 +106,11 @@ interface DefaultBrowserOptions {
 
 type ScraperBrowserOptions = ExternalBrowserOptions | ExternalBrowserContextOptions | DefaultBrowserOptions;
 
-export type ScraperOptions = ScraperBrowserOptions & {
+export type ScraperOptions<TCompany extends CompanyTypes = CompanyTypes> = ScraperBrowserOptions & {
   /**
    * The company you want to scrape
    */
-  companyId: CompanyTypes;
+  companyId: TCompany;
 
   /**
    * include more debug info about in the output
@@ -191,7 +203,7 @@ export interface ScraperScrapingResult {
 
 export interface Scraper<TCredentials extends ScraperCredentials> {
   scrape(credentials: TCredentials): Promise<ScraperScrapingResult>;
-  onProgress(func: (companyId: CompanyTypes, payload: { type: ScraperProgressTypes }) => void): void;
+  onProgress(func: (companyId: CompanyTypes, payload: { type: ScraperProgressTypes }) => void): () => void;
   triggerTwoFactorAuth(phoneNumber: string): Promise<ScraperTwoFactorAuthTriggerResult>;
   getLongTermTwoFactorToken(otpCode: string): Promise<ScraperGetLongTermTwoFactorTokenResult>;
 }

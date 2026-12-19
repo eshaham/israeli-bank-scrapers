@@ -1,4 +1,4 @@
-import moment, { type Moment } from 'moment';
+import { ilMoment, type Moment } from '../helpers/dates';
 import { type Page } from 'puppeteer';
 import { SHEKEL_CURRENCY } from '../constants';
 import {
@@ -67,7 +67,7 @@ function getTxnAmount(txn: ScrapedTransaction) {
 
 function convertTransactions(txns: ScrapedTransaction[], options?: ScraperOptions): Transaction[] {
   return txns.map(txn => {
-    const convertedDate = moment(txn.date, DATE_FORMAT).toISOString();
+    const convertedDate = ilMoment(txn.date, DATE_FORMAT).toISOString();
     const convertedAmount = getTxnAmount(txn);
     const result: Transaction = {
       type: TransactionTypes.Normal,
@@ -317,9 +317,9 @@ class UnionBankScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials
   }
 
   async fetchData() {
-    const defaultStartMoment = moment().subtract(1, 'years').add(1, 'day');
+    const defaultStartMoment = ilMoment().subtract(1, 'years').add(1, 'day');
     const startDate = this.options.startDate || defaultStartMoment.toDate();
-    const startMoment = moment.max(defaultStartMoment, moment(startDate));
+    const startMoment = ilMoment.max(defaultStartMoment, ilMoment(startDate));
 
     await this.navigateTo(TRANSACTIONS_URL);
 
