@@ -12,8 +12,28 @@ describe('parseAmount', () => {
     [' - 1,234.56', -1234.56],
     ['\u00a0-1,234.56', -1234.56],
     ['  1,234.56  ', 1234.56],
+    ['₪1,234.56', 1234.56],
+    ['12,345.67 ₪', 12345.67],
+    ['₪ - 12', -12],
+    ['(1,234.56)', -1234.56],
+    ['1,234.56-', -1234.56],
+    ['1,234.56−', -1234.56],
+    ['\u200f1,234.56\u200e', 1234.56],
+    ['.5', 0.5],
+    ['', Number.NaN],
+    ['   ', Number.NaN],
+    ['-', Number.NaN],
+    ['abc-5', Number.NaN],
+    ['12-34', Number.NaN],
+    ['1.2.3', Number.NaN],
+    ['1e5', Number.NaN],
     ['not a number', Number.NaN],
   ])('parses %j as %d', (input, expected) => {
     expect(parseAmount(input)).toBe(expected);
+  });
+
+  test('returns NaN for null and undefined', () => {
+    expect(parseAmount(null)).toBeNaN();
+    expect(parseAmount(undefined)).toBeNaN();
   });
 });

@@ -274,29 +274,42 @@ async function convertTransactions(
   );
 }
 
+export function convertPendingRow(cells: string[]): Transaction | undefined {
+  const [dateStr, description, , creditStr, debitStr] = cells;
+  const dateMoment = moment(dateStr, 'DD/MM/YY');
+  const debit = parseAmount(debitStr);
+  const credit = parseAmount(creditStr);
+  const amount = !Number.isNaN(debit) ? -debit : credit;
+
+  if (!dateMoment.isValid() || Number.isNaN(amount)) {
+    debug(
+      `Dropping pending transaction with unparsable date or amount. dateStr: ${dateStr}, description: ${description}, creditStr: ${creditStr}, debitStr: ${debitStr}`,
+    );
+    return undefined;
+  }
+
+  const date = dateMoment.toISOString();
+  return {
+    type: TransactionTypes.Normal,
+    date,
+    processedDate: date,
+    originalAmount: amount,
+    originalCurrency: SHEKEL_CURRENCY,
+    chargedAmount: amount,
+    description,
+    status: TransactionStatuses.Pending,
+  };
+}
+
 async function extractPendingTransactions(page: Frame): Promise<Transaction[]> {
   const pendingTxn = await pageEvalAll(page, 'tr.rgRow, tr.rgAltRow', [], trs => {
     return trs.map(tr => Array.from(tr.querySelectorAll('td'), td => td.textContent || ''));
   });
 
-  return pendingTxn
-    .map(([dateStr, description, incomeAmountStr, amountStr]) => ({
-      date: moment(dateStr, 'DD/MM/YY').toISOString(),
-      amount: parseAmount(amountStr),
-      description,
-      incomeAmountStr, // TODO: handle incomeAmountStr once we know the sign of it
-    }))
-    .filter(txn => txn.date)
-    .map(({ date, description, amount }) => ({
-      type: TransactionTypes.Normal,
-      date,
-      processedDate: date,
-      originalAmount: amount,
-      originalCurrency: SHEKEL_CURRENCY,
-      chargedAmount: amount,
-      description,
-      status: TransactionStatuses.Pending,
-    }));
+  return pendingTxn.flatMap(cells => {
+    const txn = convertPendingRow(cells);
+    return txn ? [txn] : [];
+  });
 }
 
 async function postLogin(page: Page) {
@@ -416,11 +429,12 @@ class MizrahiScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> 
 
     const pendingTxn = await this.getPendingTransactions();
     const allTxn = oshTxnAfterStartDate.concat(pendingTxn);
+    const balance = parseAmount(response.body.fields?.Yitra);
 
     return {
       accountNumber,
       txns: allTxn,
-      balance: +response.body.fields?.Yitra,
+      balance: Number.isNaN(balance) ? undefined : balance,
     };
   }
 

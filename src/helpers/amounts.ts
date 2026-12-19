@@ -1,12 +1,46 @@
+const INVISIBLE_AND_SPACE_REGEX = /[,\s\u00a0\u200e\u200f\u202a-\u202e]/g;
+const CURRENCY_SYMBOL_REGEX = /[₪$€£]/g;
+const UNSIGNED_AMOUNT_REGEX = /^\d*\.?\d+$/;
+
 /**
- * Parse a bank amount that may contain thousands separators or spaces around the sign.
+ * Parse a bank amount that may contain thousands separators, currency symbols, invisible
+ * direction marks, surrounding whitespace, a leading/trailing minus, or parentheses.
  *
- * `parseFloat('1,234,567.89')` stops at the second comma and returns 1234, and
- * `parseFloat(' - 1,234.56')` returns NaN. Both are common in rendered bank tables.
+ * `parseFloat('1,234,567.89')` stops at the second comma and returns 1234,
+ * `parseFloat(' - 1,234.56')` returns NaN, and unary `+` on a formatted balance returns NaN.
  */
-export function parseAmount(amount: string): number {
+export function parseAmount(amount: string | null | undefined): number {
   if (!amount) {
     return Number.NaN;
   }
-  return Number.parseFloat(amount.replace(/,/g, '').replace(/\s+/g, ''));
+
+  const cleaned = amount
+    .replace(INVISIBLE_AND_SPACE_REGEX, '')
+    .replace(CURRENCY_SYMBOL_REGEX, '')
+    .replace(/\u2212/g, '-');
+
+  if (!cleaned) {
+    return Number.NaN;
+  }
+
+  const parenthesized = /^\((.+)\)$/.exec(cleaned);
+  let unsigned = parenthesized ? parenthesized[1] : cleaned;
+  let isNegative = Boolean(parenthesized);
+
+  if (!parenthesized) {
+    if (unsigned.startsWith('-')) {
+      isNegative = true;
+      unsigned = unsigned.slice(1);
+    } else if (unsigned.endsWith('-')) {
+      isNegative = true;
+      unsigned = unsigned.slice(0, -1);
+    }
+  }
+
+  if (!UNSIGNED_AMOUNT_REGEX.test(unsigned)) {
+    return Number.NaN;
+  }
+
+  const value = Number.parseFloat(unsigned);
+  return isNegative ? -value : value;
 }
