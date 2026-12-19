@@ -13,4 +13,10 @@ describe('getFromSessionStorage', () => {
 
     await expect(getFromSessionStorage(page as any, 'missing')).resolves.toBeNull();
   });
+
+  test('returns null instead of throwing when the stored value is not valid JSON', async () => {
+    const page = { evaluate: jest.fn().mockResolvedValue('not-json') };
+
+    await expect(getFromSessionStorage(page as any, 'key')).resolves.toBeNull();
+  });
 });
