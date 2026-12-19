@@ -16,8 +16,16 @@ class FailingScraper extends BaseScraper<TestCredentials> {
   constructor(
     private readonly loginError: Error | null,
     private readonly fetchError?: Error,
+    private readonly lifecycle: { initializeError?: Error; terminateError?: Error } = {},
   ) {
     super({ companyId: CompanyTypes.hapoalim, startDate: new Date('2024-01-01') });
+  }
+
+  initialize(): Promise<void> {
+    if (this.lifecycle.initializeError) {
+      return Promise.reject(this.lifecycle.initializeError);
+    }
+    return super.initialize();
   }
 
   protected login(): Promise<ScraperLoginResult> {
@@ -26,6 +34,13 @@ class FailingScraper extends BaseScraper<TestCredentials> {
 
   protected fetchData(): Promise<ScraperScrapingResult> {
     return this.fetchError ? Promise.reject(this.fetchError) : Promise.resolve({ success: true, accounts: [] });
+  }
+
+  protected terminate(success: boolean): Promise<void> {
+    if (this.lifecycle.terminateError) {
+      return Promise.reject(this.lifecycle.terminateError);
+    }
+    return super.terminate(success);
   }
 }
 
@@ -71,6 +86,29 @@ describe('BaseScraper timeout classification', () => {
       success: false,
       errorType: ScraperErrorTypes.Generic,
       errorMessage: 'boom',
+    });
+  });
+
+  test('maps initialization failures to an error result instead of rejecting', async () => {
+    const scraper = new FailingScraper(null, undefined, {
+      initializeError: new Error('browser launch failed'),
+    });
+
+    await expect(scraper.scrape(credentials)).resolves.toEqual({
+      success: false,
+      errorType: ScraperErrorTypes.Generic,
+      errorMessage: 'browser launch failed',
+    });
+  });
+
+  test('does not replace the scrape result when cleanup fails', async () => {
+    const scraper = new FailingScraper(null, undefined, {
+      terminateError: new Error('browser close failed'),
+    });
+
+    await expect(scraper.scrape(credentials)).resolves.toEqual({
+      success: true,
+      accounts: [],
     });
   });
 });

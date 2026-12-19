@@ -37,31 +37,36 @@ export class BaseScraper<TCredentials extends ScraperCredentials> implements Scr
 
   async scrape(credentials: TCredentials): Promise<ScraperScrapingResult> {
     this.emitProgress(ScraperProgressTypes.StartScraping);
-    await this.initialize();
 
-    let loginResult;
+    let scrapeResult: ScraperScrapingResult;
     try {
-      loginResult = await this.login(credentials);
-    } catch (e) {
-      loginResult = createErrorResult(e);
-    }
+      await this.initialize();
 
-    let scrapeResult;
-    if (loginResult.success) {
+      let loginResult;
       try {
-        scrapeResult = await this.fetchData();
+        loginResult = await this.login(credentials);
       } catch (e) {
-        scrapeResult = createErrorResult(e);
+        loginResult = createErrorResult(e);
       }
-    } else {
-      scrapeResult = loginResult;
+
+      if (loginResult.success) {
+        try {
+          scrapeResult = await this.fetchData();
+        } catch (e) {
+          scrapeResult = createErrorResult(e);
+        }
+      } else {
+        scrapeResult = loginResult;
+      }
+    } catch (e) {
+      scrapeResult = createErrorResult(e);
     }
 
     try {
-      const success = scrapeResult && scrapeResult.success === true;
+      const success = scrapeResult.success === true;
       await this.terminate(success);
-    } catch (e) {
-      scrapeResult = createGenericError((e as Error).message);
+    } catch {
+      // Cleanup failures must not replace the scrape result.
     }
     this.emitProgress(ScraperProgressTypes.EndScraping);
 
