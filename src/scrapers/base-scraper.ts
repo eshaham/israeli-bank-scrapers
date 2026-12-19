@@ -15,6 +15,15 @@ import {
 
 const SCRAPE_PROGRESS = 'SCRAPE_PROGRESS';
 
+function isTimeoutError(error: unknown): boolean {
+  return error instanceof TimeoutError || (error instanceof Error && error.name === 'TimeoutError');
+}
+
+function createErrorResult(error: unknown): ScraperScrapingResult {
+  const message = error instanceof Error ? error.message : String(error);
+  return isTimeoutError(error) ? createTimeoutError(message) : createGenericError(message);
+}
+
 export class BaseScraper<TCredentials extends ScraperCredentials> implements Scraper<TCredentials> {
   private eventEmitter = new EventEmitter();
 
@@ -34,8 +43,7 @@ export class BaseScraper<TCredentials extends ScraperCredentials> implements Scr
     try {
       loginResult = await this.login(credentials);
     } catch (e) {
-      loginResult =
-        e instanceof TimeoutError ? createTimeoutError((e as Error).message) : createGenericError((e as Error).message);
+      loginResult = createErrorResult(e);
     }
 
     let scrapeResult;
@@ -43,10 +51,7 @@ export class BaseScraper<TCredentials extends ScraperCredentials> implements Scr
       try {
         scrapeResult = await this.fetchData();
       } catch (e) {
-        scrapeResult =
-          e instanceof TimeoutError
-            ? createTimeoutError((e as Error).message)
-            : createGenericError((e as Error).message);
+        scrapeResult = createErrorResult(e);
       }
     } else {
       scrapeResult = loginResult;
