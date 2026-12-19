@@ -306,6 +306,49 @@ async function postLogin(page: Page) {
   ]);
 }
 
+function describeError(error: unknown): string {
+  if (error instanceof AggregateError) {
+    if (error.errors.length === 0) {
+      return String(error);
+    }
+    return error.errors.map(describeError).join('; ');
+  }
+  return error instanceof Error ? error.message : String(error);
+}
+
+export async function selectAccountFromPicker(page: Page, index: number): Promise<void> {
+  const items = await page.$$(accountDropDownItemSelector);
+  if (items.length === 0) {
+    await page.waitForSelector('#dropdownBasic, .item', { timeout: 30000 });
+    await page.$eval('#dropdownBasic, .item', el => (el as HTMLElement).click());
+    await page.waitForSelector(accountDropDownItemSelector, { timeout: 30000 });
+  }
+  await page.$eval(`${accountDropDownItemSelector}:nth-child(${index + 1})`, el => (el as HTMLElement).click());
+}
+
+export async function scrapeAccounts(
+  numOfAccounts: number,
+  selectAccount: (index: number) => Promise<void>,
+  fetchAccount: (index: number) => Promise<TransactionsAccount[]>,
+): Promise<{ accounts: TransactionsAccount[]; errors: string[] }> {
+  const accounts: TransactionsAccount[] = [];
+  const errors: string[] = [];
+
+  for (let i = 0; i < numOfAccounts; i += 1) {
+    try {
+      await selectAccount(i);
+      const result = await fetchAccount(i);
+      accounts.push(...result);
+    } catch (e) {
+      const message = `account #${i + 1}: ${describeError(e)}`;
+      debug(`Failed to fetch account: ${message}`);
+      errors.push(message);
+    }
+  }
+
+  return { accounts, errors };
+}
+
 type ScraperSpecificCredentials = { username: string; password: string };
 
 class MizrahiScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> {
@@ -325,29 +368,24 @@ class MizrahiScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> 
 
     const numOfAccounts = (await this.page.$$(accountDropDownItemSelector)).length;
 
-    try {
-      const results: TransactionsAccount[] = [];
+    const { accounts, errors } = await scrapeAccounts(
+      numOfAccounts,
+      index => selectAccountFromPicker(this.page, index),
+      async () => [await this.fetchAccount()],
+    );
 
-      for (let i = 0; i < numOfAccounts; i += 1) {
-        if (i > 0) {
-          await this.page.$eval('#dropdownBasic, .item', el => (el as HTMLElement).click());
-        }
-
-        await this.page.$eval(`${accountDropDownItemSelector}:nth-child(${i + 1})`, el => (el as HTMLElement).click());
-        results.push(await this.fetchAccount());
-      }
-
-      return {
-        success: true,
-        accounts: results,
-      };
-    } catch (e) {
+    if (accounts.length === 0 && errors.length > 0) {
       return {
         success: false,
         errorType: ScraperErrorTypes.Generic,
-        errorMessage: (e as Error).message,
+        errorMessage: errors.join('; '),
       };
     }
+
+    return {
+      success: true,
+      accounts,
+    };
   }
 
   private async getPendingTransactions(): Promise<Transaction[]> {
