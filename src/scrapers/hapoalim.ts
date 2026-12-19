@@ -172,7 +172,7 @@ async function getExtraScrap(
   return { transactions: res };
 }
 
-async function getAccountTransactions(
+export async function getAccountTransactions(
   baseUrl: string,
   apiSiteUrl: string,
   page: Page,
@@ -186,7 +186,7 @@ async function getAccountTransactions(
   const txnsResult = await fetchPoalimXSRFWithinPage(page, txnsUrl, '/current-account/transactions');
 
   const finalResult =
-    additionalTransactionInformation && txnsResult?.transactions.length
+    additionalTransactionInformation && txnsResult?.transactions?.length
       ? await getExtraScrap(txnsResult, baseUrl, page, accountNumber)
       : txnsResult;
 
