@@ -38,6 +38,14 @@ describe('Discount legacy scraper', () => {
     expect(SCRAPERS.discount.loginFields).toContain('num');
   });
 
+  test('should recognize staying on the login page as invalid password', () => {
+    const scraper = new DiscountScraper({ ...testsConfig.options, companyId: COMPANY_ID });
+
+    const results = scraper.getLoginOptions({ id: '1', password: 'password', num: '2' }).possibleResults;
+
+    expect(results[LoginResults.InvalidPassword]).toContain('https://start.telebank.co.il/login/#/LOGIN_PAGE');
+  });
+
   maybeTestCompanyAPI(COMPANY_ID, config => config.companyAPI.invalidPassword)(
     'should fail on invalid user/password"',
     async () => {
