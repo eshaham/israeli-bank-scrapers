@@ -9,7 +9,7 @@ import { waitForNavigation } from '../../helpers/navigation';
 import { TransactionStatuses, TransactionTypes, type Transaction, type TransactionsAccount } from '../../transactions';
 import { BaseScraperWithBrowser, LoginResults, type LoginOptions } from '../base-scraper-with-browser';
 import { type ScraperOptions, type ScraperScrapingResult } from '../interface';
-import { fetchForeignCurrencyAccounts } from './leumi-forex';
+import { fetchForeignCurrencyAccounts, parseForeignAmount } from './leumi-forex';
 
 const debug = getDebug('leumi');
 const BASE_URL = 'https://hb2.bankleumi.co.il';
@@ -105,6 +105,13 @@ function createLoginFields(credentials: ScraperSpecificCredentials) {
   ];
 }
 
+export function parseLeumiBalance(balanceDisplay?: string): number | undefined {
+  if (!balanceDisplay) {
+    return undefined;
+  }
+  return parseForeignAmount(balanceDisplay);
+}
+
 function extractTransactionsFromPage(
   transactions: any[],
   status: TransactionStatuses,
@@ -192,7 +199,7 @@ async function fetchTransactionsForAccount(
 
   const pendingTransactions = response.TodayTransactionsItems;
   const transactions = response.HistoryTransactionsItems;
-  const balance = response.BalanceDisplay ? parseFloat(response.BalanceDisplay) : undefined;
+  const balance = parseLeumiBalance(response.BalanceDisplay);
 
   const pendingTxns = extractTransactionsFromPage(pendingTransactions, TransactionStatuses.Pending, options);
   const completedTxns = extractTransactionsFromPage(transactions, TransactionStatuses.Completed, options);

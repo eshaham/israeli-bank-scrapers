@@ -1,6 +1,6 @@
 import { CompanyTypes } from '../../definitions';
 import { LoginResults } from '../base-scraper-with-browser';
-import LeumiScraper, { waitForPostLogin } from './leumi';
+import LeumiScraper, { parseLeumiBalance, waitForPostLogin } from './leumi';
 
 function createScraper() {
   return new LeumiScraper({
@@ -17,6 +17,18 @@ function getInvalidPasswordPredicate() {
   if (typeof predicate !== 'function') throw new Error('expected invalid password predicate');
   return predicate as (options: { page?: any }) => Promise<boolean>;
 }
+
+describe('parseLeumiBalance', () => {
+  test.each<[string | undefined, number | undefined]>([
+    [undefined, undefined],
+    ['', undefined],
+    ['1,234.56', 1234.56],
+    ['-2,000.50', -2000.5],
+    ['₪3,000.25', 3000.25],
+  ])('parses %j as %s', (value, expected) => {
+    expect(parseLeumiBalance(value)).toBe(expected);
+  });
+});
 
 describe('Leumi invalid password detection', () => {
   test.each([
