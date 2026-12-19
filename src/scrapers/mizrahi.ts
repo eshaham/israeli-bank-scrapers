@@ -200,6 +200,16 @@ function createHeadersFromRequest(request: HTTPRequest) {
   };
 }
 
+function createTransactionRequestError(error: unknown): Error {
+  if (error instanceof AggregateError) {
+    const details = error.errors
+      .map(innerError => (innerError instanceof Error ? innerError.message : String(innerError)))
+      .join('; ');
+    return new Error(`failed to capture Mizrahi transactions request: ${details || error.message}`);
+  }
+  return error instanceof Error ? error : new Error(String(error));
+}
+
 function getCompositeTransactionIdentifier(row: ScrapedTransaction): string {
   // The bank reuses an asmachta (MC02AsmahtaMekoritEZ) across unrelated transactions, and
   // TransactionNumber is neither always sent nor unique within an asmachta, so the asmachta on its
@@ -392,7 +402,9 @@ class MizrahiScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> 
       throw new Error('Account number not found');
     }
 
-    const { url: requestUrl, request } = await Promise.any(pendingTransactionRequests);
+    const { url: requestUrl, request } = await Promise.any(pendingTransactionRequests).catch((error: unknown) => {
+      throw createTransactionRequestError(error);
+    });
     const apiHeaders = createHeadersFromRequest(request);
     const response = await fetchPostWithinPage<ScrapedTransactionsResult>(
       this.page,

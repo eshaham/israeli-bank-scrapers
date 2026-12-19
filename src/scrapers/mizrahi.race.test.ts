@@ -77,6 +77,16 @@ describe('Mizrahi fetchAccount request ordering', () => {
     expect(account.txns).toEqual([]);
   });
 
+  test('reports the underlying reasons when no transaction request is captured', async () => {
+    const page = createPage();
+    page.waitForRequest.mockImplementation((url: string) => Promise.reject(new Error(`Timed out: ${url}`)));
+    const scraper = createScraper(page);
+
+    await expect((scraper as any).fetchAccount()).rejects.toThrow(
+      /failed to capture Mizrahi transactions request: Timed out: .*get428Index.*; Timed out: .*get428Index/,
+    );
+  });
+
   test('skips pending transactions when the pending link is absent', async () => {
     const page = createPage({ pendingLinkPresent: false });
     const scraper = createScraper(page);
