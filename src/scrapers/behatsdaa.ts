@@ -33,14 +33,15 @@ type PurchaseHistoryResponse = {
   errorDescription?: string;
 };
 
-function variantToTransaction(variant: Variant, options?: ScraperOptions): Transaction {
+export function variantToTransaction(variant: Variant, options?: ScraperOptions): Transaction {
   // The price is positive, make it negative as it's an expense
   const originalAmount = -variant.customerPrice;
+  const orderDate = moment(variant.orderDate).toISOString();
   const result: Transaction = {
     type: TransactionTypes.Normal,
     identifier: variant.tTransactionID,
-    date: moment(variant.orderDate).format('YYYY-MM-DD'),
-    processedDate: moment(variant.orderDate).format('YYYY-MM-DD'),
+    date: orderDate,
+    processedDate: orderDate,
     originalAmount,
     originalCurrency: 'ILS',
     chargedAmount: originalAmount,
