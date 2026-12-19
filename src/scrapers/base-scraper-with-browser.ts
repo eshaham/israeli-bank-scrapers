@@ -114,7 +114,7 @@ class BaseScraperWithBrowser<TCredentials extends ScraperCredentials> extends Ba
 
     await page.setCacheEnabled(false); // Clear cache and avoid 300's response status
 
-    if (this.options.defaultTimeout) {
+    if (this.options.defaultTimeout !== undefined) {
       this.page.setDefaultTimeout(this.options.defaultTimeout);
     }
 
@@ -208,9 +208,7 @@ class BaseScraperWithBrowser<TCredentials extends ScraperCredentials> extends Ba
       }
     } catch (error) {
       if (retries > 0) {
-        debug(
-          `Failed to navigate to url ${url}, retrying ${retries} more times. Error: ${(error as Error).message}`,
-        );
+        debug(`Failed to navigate to url ${url}, retrying ${retries} more times. Error: ${(error as Error).message}`);
         await this.navigateTo(url, waitUntil, retries - 1);
         return;
       }

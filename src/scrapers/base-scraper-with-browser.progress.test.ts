@@ -37,6 +37,7 @@ function createScraper(
     storeFailureScreenShotPath?: string;
     cacheError?: Error;
     useBrowserContext?: boolean;
+    defaultTimeout?: number;
   } = {},
 ) {
   const page = {
@@ -44,6 +45,7 @@ function createScraper(
       ? jest.fn().mockRejectedValue(options.cacheError)
       : jest.fn().mockResolvedValue(undefined),
     setViewport: jest.fn().mockResolvedValue(undefined),
+    setDefaultTimeout: jest.fn(),
     on: jest.fn(),
     close: jest.fn().mockResolvedValue(undefined),
     screenshot: options.screenshotError
@@ -63,6 +65,7 @@ function createScraper(
       ? { browserContext: browser as any }
       : { browser: browser as any, skipCloseBrowser: true }),
     storeFailureScreenShotPath: options.storeFailureScreenShotPath,
+    defaultTimeout: options.defaultTimeout,
   });
 
   return { scraper, page };
@@ -133,5 +136,13 @@ describe('BaseScraperWithBrowser progress events', () => {
     page.goto.mockRejectedValue(new Error('net::ERR_NAME_NOT_RESOLVED'));
 
     await expect(scraper.navigateTo('https://example.test', 'load', 0)).rejects.toThrow('net::ERR_NAME_NOT_RESOLVED');
+  });
+
+  test('applies defaultTimeout even when set to 0', async () => {
+    const { scraper, page } = createScraper({ defaultTimeout: 0 });
+
+    await scraper.initialize();
+
+    expect(page.setDefaultTimeout).toHaveBeenCalledWith(0);
   });
 });
