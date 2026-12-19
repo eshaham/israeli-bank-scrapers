@@ -336,12 +336,12 @@ async function fetchAccountData(page: Page | Frame, startDate: Moment, options?:
   };
 }
 
-async function getAccountIdsOldUI(page: Page): Promise<string[]> {
+export async function getAccountIdsOldUI(page: Page): Promise<string[]> {
   return page.evaluate(() => {
     const selectElement = document.getElementById('account_num_select');
     const options = selectElement ? selectElement.querySelectorAll('option') : [];
     if (!options) return [];
-    return Array.from(options, option => option.value);
+    return Array.from(options, option => option.value).filter(value => value.trim() !== '');
   });
 }
 

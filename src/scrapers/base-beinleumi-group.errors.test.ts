@@ -1,4 +1,4 @@
-import { getAccountTransactions } from './base-beinleumi-group';
+import { getAccountIdsOldUI, getAccountTransactions } from './base-beinleumi-group';
 
 function pageWithErrorText(errorText: string) {
   return {
@@ -21,5 +21,22 @@ describe('Beinleumi account transaction error handling', () => {
     await expect(getAccountTransactions(page as any)).rejects.toThrow(
       'Error while fetching transactions: פג תוקף החיבור, יש להתחבר מחדש',
     );
+  });
+});
+
+describe('Beinleumi legacy account selector', () => {
+  afterEach(() => {
+    delete (global as any).document;
+  });
+
+  test('ignores empty placeholder values', async () => {
+    (global as any).document = {
+      getElementById: () => ({
+        querySelectorAll: () => [{ value: '' }, { value: '123/456' }, { value: '   ' }],
+      }),
+    };
+    const page = { evaluate: jest.fn((fn: () => unknown) => fn()) };
+
+    await expect(getAccountIdsOldUI(page as any)).resolves.toEqual(['123/456']);
   });
 });
