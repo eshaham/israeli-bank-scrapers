@@ -7,19 +7,20 @@ export const SECOND = 1000;
 type WaitUntilReturn<T> = T extends Falsy ? never : Promise<NonNullable<T>>;
 
 function timeoutPromise<T>(ms: number, promise: Promise<T>, description: string): Promise<T> {
-  const timeout = new Promise((_, reject) => {
-    const id = setTimeout(() => {
-      clearTimeout(id);
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<T>((_, reject) => {
+    timeoutId = setTimeout(() => {
+      timeoutId = undefined;
       const error = new TimeoutError(description);
       reject(error);
     }, ms);
   });
 
-  return Promise.race([
-    promise,
-    // casting to avoid type error- safe since this promise will always reject
-    timeout as Promise<T>,
-  ]);
+  return Promise.race([promise, timeout]).finally(() => {
+    if (timeoutId !== undefined) {
+      clearTimeout(timeoutId);
+    }
+  });
 }
 
 /**
@@ -31,23 +32,47 @@ export function waitUntil<T>(
   timeout = 10000,
   interval = 100,
 ): WaitUntilReturn<T> {
-  const promise = new Promise<NonNullable<T>>((resolve, reject) => {
-    function wait() {
-      asyncTest()
+  return new Promise<NonNullable<T>>((resolve, reject) => {
+    let settled = false;
+    let pollTimer: ReturnType<typeof setTimeout> | undefined;
+
+    const finish = (callback: () => void) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(pollTimer);
+      clearTimeout(timeoutTimer);
+      callback();
+    };
+
+    const timeoutTimer = setTimeout(() => {
+      finish(() => reject(new TimeoutError(description)));
+    }, timeout);
+
+    const wait = () => {
+      let testResult: Promise<T>;
+      try {
+        testResult = asyncTest();
+      } catch (error) {
+        finish(() => reject(error instanceof Error ? error : new Error(String(error))));
+        return;
+      }
+
+      testResult
         .then(value => {
+          if (settled) return;
           if (value) {
-            resolve(value);
+            finish(() => resolve(value));
           } else {
-            setTimeout(wait, interval);
+            pollTimer = setTimeout(wait, interval);
           }
         })
         .catch(error => {
-          reject(error instanceof Error ? error : new Error(String(error)));
+          finish(() => reject(error instanceof Error ? error : new Error(String(error))));
         });
-    }
+    };
+
     wait();
-  });
-  return timeoutPromise(timeout, promise, description) as WaitUntilReturn<T>;
+  }) as WaitUntilReturn<T>;
 }
 
 export function raceTimeout(ms: number, promise: Promise<any>) {
