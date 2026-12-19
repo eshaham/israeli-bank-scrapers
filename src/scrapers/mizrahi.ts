@@ -84,6 +84,7 @@ const TRANSACTIONS_REQUEST_URLS = [
   `${BASE_APP_URL}/OnlinePilot/api/SkyOSH/get428Index`,
   `${BASE_APP_URL}/Online/api/SkyOSH/get428Index`,
 ];
+const TRANSACTIONS_REQUEST_TIMEOUT_MS = 25000;
 const PENDING_TRANSACTIONS_PAGE = '/osh/legacy/legacy-Osh-p420';
 const PENDING_TRANSACTIONS_IFRAME = 'p420.aspx';
 const MORE_DETAILS_URL = `${BASE_APP_URL}/Online/api/OSH/getMaherBerurimSMF`;
@@ -197,6 +198,16 @@ function createHeadersFromRequest(request: HTTPRequest) {
     mizrahixsrftoken: request.headers().mizrahixsrftoken,
     'Content-Type': request.headers()['content-type'],
   };
+}
+
+function createTransactionRequestError(error: unknown): Error {
+  if (error instanceof AggregateError) {
+    const details = error.errors
+      .map(innerError => (innerError instanceof Error ? innerError.message : String(innerError)))
+      .join('; ');
+    return new Error(`failed to capture Mizrahi transactions request: ${details || error.message}`);
+  }
+  return error instanceof Error ? error : new Error(String(error));
 }
 
 function getCompositeTransactionIdentifier(row: ScrapedTransaction): string {
@@ -351,7 +362,12 @@ class MizrahiScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> 
   }
 
   private async getPendingTransactions(): Promise<Transaction[]> {
-    await this.page.$eval(`a[href*="${PENDING_TRANSACTIONS_PAGE}"]`, el => (el as HTMLElement).click());
+    const pendingTransactionsLink = await this.page.$(`a[href*="${PENDING_TRANSACTIONS_PAGE}"]`);
+    if (!pendingTransactionsLink) {
+      debug('pending transactions link not found, skipping');
+      return [];
+    }
+    await pendingTransactionsLink.click();
     const frame = await waitUntilIframeFound(this.page, f => f.url().includes(PENDING_TRANSACTIONS_IFRAME));
     const isPending = await waitUntilElementFound(frame, pendingTrxIdentifierId)
       .then(() => true)
@@ -368,6 +384,15 @@ class MizrahiScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> 
     await this.page.waitForSelector(`a[href*="${OSH_PAGE}"]`);
     await this.page.$eval(`a[href*="${OSH_PAGE}"]`, el => (el as HTMLElement).click());
     await waitUntilElementFound(this.page, `a[href*="${TRANSACTIONS_PAGE}"]`);
+    // The click fires the transactions XHR. Register the request listener(s) before clicking so a fast
+    // response cannot win the race against the listener setup.
+    const pendingTransactionRequests = TRANSACTIONS_REQUEST_URLS.map(url =>
+      this.page.waitForRequest(url, { timeout: TRANSACTIONS_REQUEST_TIMEOUT_MS }).then(request => ({ url, request })),
+    );
+    pendingTransactionRequests.forEach(requestPromise => {
+      requestPromise.catch(() => {});
+    });
+
     await this.page.$eval(`a[href*="${TRANSACTIONS_PAGE}"]`, el => (el as HTMLElement).click());
 
     const accountNumberElement = await this.page.$('#dropdownBasic b span');
@@ -377,14 +402,15 @@ class MizrahiScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> 
       throw new Error('Account number not found');
     }
 
-    const [response, apiHeaders] = await Promise.any(
-      TRANSACTIONS_REQUEST_URLS.map(async url => {
-        const request = await this.page.waitForRequest(url);
-        const data = createDataFromRequest(request, this.options.startDate);
-        const headers = createHeadersFromRequest(request);
-
-        return [await fetchPostWithinPage<ScrapedTransactionsResult>(this.page, url, data, headers), headers] as const;
-      }),
+    const { url: requestUrl, request } = await Promise.any(pendingTransactionRequests).catch((error: unknown) => {
+      throw createTransactionRequestError(error);
+    });
+    const apiHeaders = createHeadersFromRequest(request);
+    const response = await fetchPostWithinPage<ScrapedTransactionsResult>(
+      this.page,
+      requestUrl,
+      createDataFromRequest(request, this.options.startDate),
+      apiHeaders,
     );
 
     if (!response || response.header.success === false) {
