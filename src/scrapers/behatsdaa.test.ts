@@ -101,6 +101,24 @@ describe('Behatsdaa scraper', () => {
     });
   });
 
+  it('should treat a purchase history without variants as an empty transaction list', async () => {
+    const scraper = new BehatsdaaScraper({
+      ...testsConfig.options,
+      companyId: CompanyTypes.behatsdaa,
+    });
+    (scraper as any).page = {
+      evaluate: jest
+        .fn()
+        .mockResolvedValueOnce('token')
+        .mockResolvedValueOnce([JSON.stringify({ data: { memberId: 'member-1' } }), 200]),
+    };
+
+    await expect(scraper.fetchData()).resolves.toEqual({
+      success: true,
+      accounts: [{ accountNumber: 'member-1', txns: [] }],
+    });
+  });
+
   maybeTestCompanyAPI(CompanyTypes.behatsdaa, config => config.companyAPI.invalidPassword)(
     'should fail on invalid user/password"',
     async () => {

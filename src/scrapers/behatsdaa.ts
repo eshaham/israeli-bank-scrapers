@@ -134,12 +134,13 @@ class BehatsdaaScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials
     }
 
     debug('Data fetched successfully');
+    const variants = Array.isArray(res.data.variants) ? res.data.variants : [];
     return {
       success: true,
       accounts: [
         {
           accountNumber: res.data.memberId,
-          txns: res.data.variants.map(variant => variantToTransaction(variant, this.options)),
+          txns: variants.map(variant => variantToTransaction(variant, this.options)),
         },
       ],
     };
