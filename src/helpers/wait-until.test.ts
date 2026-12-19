@@ -1,4 +1,4 @@
-import { raceTimeout, TimeoutError, waitUntil } from './waiting';
+import { raceTimeout, runSerial, TimeoutError, waitUntil } from './waiting';
 
 describe('waitUntil', () => {
   test('resolves with the first truthy value', async () => {
@@ -80,5 +80,43 @@ describe('waitUntil', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+});
+
+describe('runSerial', () => {
+  test('runs actions sequentially and preserves result order', async () => {
+    const events: string[] = [];
+    const results = await runSerial([
+      () => {
+        events.push('start:1');
+        return new Promise<string>(resolve => {
+          setTimeout(() => {
+            events.push('end:1');
+            resolve('one');
+          }, 10);
+        });
+      },
+      () => {
+        events.push('start:2');
+        return new Promise<string>(resolve => {
+          setTimeout(() => {
+            events.push('end:2');
+            resolve('two');
+          }, 0);
+        });
+      },
+    ]);
+
+    expect(results).toEqual(['one', 'two']);
+    expect(events).toEqual(['start:1', 'end:1', 'start:2', 'end:2']);
+  });
+
+  test('stops at the first rejected action', async () => {
+    const secondAction = jest.fn().mockResolvedValue('never');
+
+    await expect(
+      runSerial([() => Promise.resolve('ok'), () => Promise.reject(new Error('boom')), secondAction]),
+    ).rejects.toThrow('boom');
+    expect(secondAction).not.toHaveBeenCalled();
   });
 });

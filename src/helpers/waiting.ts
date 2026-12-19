@@ -81,8 +81,12 @@ export function raceTimeout(ms: number, promise: Promise<any>) {
   });
 }
 
-export function runSerial<T>(actions: (() => Promise<T>)[]): Promise<T[]> {
-  return actions.reduce((m, a) => m.then(async x => [...x, await a()]), Promise.resolve<T[]>(new Array<T>()));
+export async function runSerial<T>(actions: (() => Promise<T>)[]): Promise<T[]> {
+  const results: T[] = [];
+  for (const action of actions) {
+    results.push(await action());
+  }
+  return results;
 }
 
 export function sleep(ms: number) {
