@@ -107,33 +107,37 @@ export default class OneZeroScraper extends BaseScraper<ScraperSpecificCredentia
       );
     }
 
-    debug('Fetching device token');
-    const deviceTokenResponse = await fetchPost(`${IDENTITY_SERVER_URL}/devices/token`, {
-      extClientId: 'mobile',
-      os: 'Android',
-    });
+    try {
+      debug('Fetching device token');
+      const deviceTokenResponse = await fetchPost(`${IDENTITY_SERVER_URL}/devices/token`, {
+        extClientId: 'mobile',
+        os: 'Android',
+      });
 
-    const {
-      resultData: { deviceToken },
-    } = deviceTokenResponse;
+      const {
+        resultData: { deviceToken },
+      } = deviceTokenResponse;
 
-    debug(`Sending OTP to phone number ${phoneNumber}`);
+      debug(`Sending OTP to phone number ${phoneNumber}`);
 
-    const otpPrepareResponse = await fetchPost(`${IDENTITY_SERVER_URL}/otp/prepare`, {
-      factorValue: phoneNumber,
-      deviceToken,
-      otpChannel: 'SMS_OTP',
-    });
+      const otpPrepareResponse = await fetchPost(`${IDENTITY_SERVER_URL}/otp/prepare`, {
+        factorValue: phoneNumber,
+        deviceToken,
+        otpChannel: 'SMS_OTP',
+      });
 
-    const {
-      resultData: { otpContext },
-    } = otpPrepareResponse;
+      const {
+        resultData: { otpContext },
+      } = otpPrepareResponse;
 
-    this.otpContext = otpContext;
+      this.otpContext = otpContext;
 
-    return {
-      success: true,
-    };
+      return {
+        success: true,
+      };
+    } catch (error) {
+      return createGenericError(error instanceof Error ? error.message : String(error));
+    }
   }
 
   public async getLongTermTwoFactorToken(otpCode: string): Promise<ScraperGetLongTermTwoFactorTokenResult> {
@@ -141,16 +145,20 @@ export default class OneZeroScraper extends BaseScraper<ScraperSpecificCredentia
       return createGenericError('triggerOtp was not called before calling getPermenantOtpToken()');
     }
 
-    debug('Requesting OTP token');
-    const otpVerifyResponse = await fetchPost(`${IDENTITY_SERVER_URL}/otp/verify`, {
-      otpContext: this.otpContext,
-      otpCode,
-    });
+    try {
+      debug('Requesting OTP token');
+      const otpVerifyResponse = await fetchPost(`${IDENTITY_SERVER_URL}/otp/verify`, {
+        otpContext: this.otpContext,
+        otpCode,
+      });
 
-    const {
-      resultData: { otpToken },
-    } = otpVerifyResponse;
-    return { success: true, longTermTwoFactorAuthToken: otpToken };
+      const {
+        resultData: { otpToken },
+      } = otpVerifyResponse;
+      return { success: true, longTermTwoFactorAuthToken: otpToken };
+    } catch (error) {
+      return createGenericError(error instanceof Error ? error.message : String(error));
+    }
   }
 
   private async resolveOtpToken(
