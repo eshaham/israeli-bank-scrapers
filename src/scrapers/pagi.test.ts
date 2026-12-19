@@ -16,6 +16,21 @@ describe('Pagi legacy scraper', () => {
     expect(SCRAPERS.pagi.loginFields).toContain('password');
   });
 
+  test('should build login and transactions URLs without a double slash', () => {
+    const scraper = new PagiScraper({
+      ...testsConfig.options,
+      companyId: COMPANY_ID,
+    });
+    const loginUrl = scraper.getLoginOptions({ username: 'test-user', password: 'test-password' }).loginUrl;
+
+    expect(loginUrl).toBe(
+      'https://online.pagi.co.il/MatafLoginService/MatafLoginServlet?bankId=PAGIPORTAL&site=Private&KODSAFA=HE',
+    );
+    expect((scraper as any).TRANSACTIONS_URL).toBe(
+      'https://online.pagi.co.il/wps/myportal/FibiMenu/Online/OnAccountMngment/OnBalanceTrans/PrivateAccountFlow',
+    );
+  });
+
   maybeTestCompanyAPI(COMPANY_ID, config => config.companyAPI.invalidPassword)(
     'should fail on invalid user/password"',
     async () => {

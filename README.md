@@ -27,6 +27,7 @@ Currently only the following banks are supported:
 - Union Bank (Thanks to Intuit FDP OpenSource Team [@dratler](https://github.com/dratler),[@kalinoy](https://github.com/kalinoy),[@shanigad](https://github.com/shanigad),[@dudiventura](https://github.com/dudiventura) and [@NoamGoren](https://github.com/NoamGoren))
 - Beinleumi (Thanks to [@dudiventura](https://github.com/dudiventura) from the Intuit FDP OpenSource Team)
 - Massad
+- Pagi (thanks [@Avrhamwales](https://github.com/Avrhamwales))
 - Yahav (Thanks to [@gczobel](https://github.com/gczobel))
 - Beyhad Bishvilha - [ביחד בשבילך](https://www.hist.org.il/) (thanks [@esakal](https://github.com/esakal))
 - OneZero (Experimental) (thanks [@orzarchi](https://github.com/orzarchi))
@@ -333,6 +334,10 @@ const credentials = {
   password: <user password>
 };
 ```
+
+## Pagi
+Pagi uses the same Beinleumi-group scraper and expects the same `username` and `password` credentials object.
+This scraper supports fetching transactions from up to one year.
 
 ## Bank Otsar Hahayal scraper
 This scraper expects the following credentials object:
