@@ -444,15 +444,18 @@ export async function selectAccountFromDropdown(page: Page, accountLabel: string
   return false;
 }
 
-async function getTransactionsFrame(page: Page): Promise<Frame | null> {
-  // Try a few times to find the iframe, as it might not be immediately available
+export async function getTransactionsFrame(page: Page): Promise<Frame | null> {
+  // The iframe is usually present immediately; check before sleeping and retry a few times as it might load late.
   for (let attempt = 0; attempt < 3; attempt++) {
-    await sleep(2000);
     const frames = page.frames();
     const targetFrame = frames.find(f => f.name() === IFRAME_NAME);
 
     if (targetFrame) {
       return targetFrame;
+    }
+
+    if (attempt < 2) {
+      await sleep(2000);
     }
   }
 
