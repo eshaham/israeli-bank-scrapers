@@ -85,12 +85,11 @@ class BehatsdaaScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials
         await sleep(1000);
         debug('Trying to find submit button');
         const button = await this.page.$('xpath=//button[contains(., "התחברות")]');
-        if (button) {
-          debug('Submit button found');
-          await button.click();
-        } else {
-          debug('Submit button not found');
+        if (!button) {
+          throw new Error('Login submit button not found');
         }
+        debug('Submit button found');
+        await button.click();
       },
     };
   }

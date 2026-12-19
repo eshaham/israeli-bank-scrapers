@@ -16,6 +16,18 @@ describe('Behatsdaa scraper', () => {
     expect(SCRAPERS[CompanyTypes.behatsdaa].loginFields).toContain('password');
   });
 
+  it('should fail fast when the login submit button is missing', async () => {
+    const scraper = new BehatsdaaScraper({
+      ...testsConfig.options,
+      companyId: CompanyTypes.behatsdaa,
+    });
+    (scraper as any).page = { $: jest.fn().mockResolvedValue(null) };
+    const submit = scraper.getLoginOptions({ id: 'test-id', password: 'test-password' }).submitButtonSelector;
+
+    expect(typeof submit).toBe('function');
+    await expect((submit as () => Promise<void>)()).rejects.toThrow('Login submit button not found');
+  });
+
   it('should detect the login error label as an invalid password', async () => {
     const scraper = new BehatsdaaScraper({
       ...testsConfig.options,
