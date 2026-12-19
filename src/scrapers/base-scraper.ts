@@ -15,6 +15,15 @@ import {
 
 const SCRAPE_PROGRESS = 'SCRAPE_PROGRESS';
 
+function isTimeoutError(error: unknown): boolean {
+  return error instanceof TimeoutError || (error instanceof Error && error.name === 'TimeoutError');
+}
+
+function createErrorResult(error: unknown): ScraperScrapingResult {
+  const message = error instanceof Error ? error.message : String(error);
+  return isTimeoutError(error) ? createTimeoutError(message) : createGenericError(message);
+}
+
 export class BaseScraper<TCredentials extends ScraperCredentials> implements Scraper<TCredentials> {
   private eventEmitter = new EventEmitter();
 
@@ -28,35 +37,36 @@ export class BaseScraper<TCredentials extends ScraperCredentials> implements Scr
 
   async scrape(credentials: TCredentials): Promise<ScraperScrapingResult> {
     this.emitProgress(ScraperProgressTypes.StartScraping);
-    await this.initialize();
 
-    let loginResult;
+    let scrapeResult: ScraperScrapingResult;
     try {
-      loginResult = await this.login(credentials);
-    } catch (e) {
-      loginResult =
-        e instanceof TimeoutError ? createTimeoutError((e as Error).message) : createGenericError((e as Error).message);
-    }
+      await this.initialize();
 
-    let scrapeResult;
-    if (loginResult.success) {
+      let loginResult;
       try {
-        scrapeResult = await this.fetchData();
+        loginResult = await this.login(credentials);
       } catch (e) {
-        scrapeResult =
-          e instanceof TimeoutError
-            ? createTimeoutError((e as Error).message)
-            : createGenericError((e as Error).message);
+        loginResult = createErrorResult(e);
       }
-    } else {
-      scrapeResult = loginResult;
+
+      if (loginResult.success) {
+        try {
+          scrapeResult = await this.fetchData();
+        } catch (e) {
+          scrapeResult = createErrorResult(e);
+        }
+      } else {
+        scrapeResult = loginResult;
+      }
+    } catch (e) {
+      scrapeResult = createErrorResult(e);
     }
 
     try {
-      const success = scrapeResult && scrapeResult.success === true;
+      const success = scrapeResult.success === true;
       await this.terminate(success);
-    } catch (e) {
-      scrapeResult = createGenericError((e as Error).message);
+    } catch {
+      // Cleanup failures must not replace the scrape result.
     }
     this.emitProgress(ScraperProgressTypes.EndScraping);
 
