@@ -6,6 +6,7 @@ import { sleep } from '../helpers/waiting';
 import { getRawTransaction } from '../helpers/transactions';
 import { type Transaction, TransactionStatuses, TransactionTypes } from '../transactions';
 import { BaseScraperWithBrowser, type LoginOptions, LoginResults } from './base-scraper-with-browser';
+import { ScraperErrorTypes } from './errors';
 import { type ScraperOptions, type ScraperScrapingResult } from './interface';
 
 const BASE_URL = 'https://www.behatsdaa.org.il';
@@ -100,6 +101,7 @@ class BehatsdaaScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials
       debug('Token not found in local storage');
       return {
         success: false,
+        errorType: ScraperErrorTypes.Generic,
         errorMessage: 'TokenNotFound',
       };
     }
@@ -123,12 +125,12 @@ class BehatsdaaScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials
     const errorMessage = res?.errorDescription || res?.data?.errorDescription;
     if (errorMessage) {
       debug('Error fetching data', errorMessage);
-      return { success: false, errorMessage };
+      return { success: false, errorType: ScraperErrorTypes.Generic, errorMessage };
     }
 
     if (!res?.data) {
       debug('No data found');
-      return { success: false, errorMessage: 'NoData' };
+      return { success: false, errorType: ScraperErrorTypes.Generic, errorMessage: 'NoData' };
     }
 
     debug('Data fetched successfully');

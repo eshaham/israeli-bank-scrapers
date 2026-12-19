@@ -2,6 +2,7 @@ import { CompanyTypes, SCRAPERS } from '../definitions';
 import { exportTransactions, extendAsyncTimeout, getTestsConfig, maybeTestCompanyAPI } from '../tests/tests-utils';
 import { LoginResults } from './base-scraper-with-browser';
 import BehatsdaaScraper from './behatsdaa';
+import { ScraperErrorTypes } from './errors';
 
 const testsConfig = getTestsConfig();
 
@@ -60,7 +61,44 @@ describe('Behatsdaa scraper', () => {
         .mockResolvedValueOnce([JSON.stringify(response), 200]),
     };
 
-    await expect(scraper.fetchData()).resolves.toEqual({ success: false, errorMessage: 'Session expired' });
+    await expect(scraper.fetchData()).resolves.toEqual({
+      success: false,
+      errorType: ScraperErrorTypes.Generic,
+      errorMessage: 'Session expired',
+    });
+  });
+
+  it('should return an error type when the user token is missing', async () => {
+    const scraper = new BehatsdaaScraper({
+      ...testsConfig.options,
+      companyId: CompanyTypes.behatsdaa,
+    });
+    (scraper as any).page = { evaluate: jest.fn().mockResolvedValue(null) };
+
+    await expect(scraper.fetchData()).resolves.toEqual({
+      success: false,
+      errorType: ScraperErrorTypes.Generic,
+      errorMessage: 'TokenNotFound',
+    });
+  });
+
+  it('should return an error type when the purchase history has no data', async () => {
+    const scraper = new BehatsdaaScraper({
+      ...testsConfig.options,
+      companyId: CompanyTypes.behatsdaa,
+    });
+    (scraper as any).page = {
+      evaluate: jest
+        .fn()
+        .mockResolvedValueOnce('token')
+        .mockResolvedValueOnce([JSON.stringify({}), 200]),
+    };
+
+    await expect(scraper.fetchData()).resolves.toEqual({
+      success: false,
+      errorType: ScraperErrorTypes.Generic,
+      errorMessage: 'NoData',
+    });
   });
 
   maybeTestCompanyAPI(CompanyTypes.behatsdaa, config => config.companyAPI.invalidPassword)(
