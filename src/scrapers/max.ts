@@ -3,7 +3,7 @@ import { type Page } from 'puppeteer';
 import { DOLLAR_CURRENCY, EURO_CURRENCY, SHEKEL_CURRENCY } from '../constants';
 import getAllMonthMoments from '../helpers/dates';
 import { getDebug } from '../helpers/debug';
-import { clickButton, elementPresentOnPage, waitUntilElementFound } from '../helpers/elements-interactions';
+import { clickButton, elementPresentOnPage } from '../helpers/elements-interactions';
 import { fetchGetWithinPage } from '../helpers/fetch';
 import {
   filterOldTransactions,
@@ -391,20 +391,31 @@ const LOGIN_ERROR = '#popupCardHoldersLoginError';
 class MaxLoginBadRequest extends Error {}
 
 function websiteLogin(page: Page, credentials: ScraperSpecificCredentials): LoginOptions {
+  // Visible selector waits use animation frames, which can stall in background tabs.
+  const waitForControl = async (selector: string) => {
+    await page.waitForFunction(
+      target => {
+        const element = document.querySelector(target);
+        return !!element?.getClientRects().length && getComputedStyle(element).visibility === 'visible';
+      },
+      { polling: 200 },
+      selector,
+    );
+  };
   const loginLink = '.personal-area > a.go-to-personal-area';
   const success = `${WEBSITE}/homepage/personal`;
   const expired = `${WEBSITE}/renew-password`;
   return {
     loginUrl: `${WEBSITE}/login`,
     waitUntil: 'domcontentloaded',
-    checkReadiness: () => waitUntilElementFound(page, loginLink, true),
+    checkReadiness: () => waitForControl(loginLink),
     preAction: async () => {
       if (await elementPresentOnPage(page, '#closePopup')) await clickButton(page, '#closePopup');
       await clickButton(page, loginLink);
       if (await elementPresentOnPage(page, '.login-link#private')) await clickButton(page, '.login-link#private');
-      await waitUntilElementFound(page, '#login-password-link', true);
+      await waitForControl('#login-password-link');
       await clickButton(page, '#login-password-link');
-      await waitUntilElementFound(page, '#login-password.tab-pane.active app-user-login-form', true);
+      await waitForControl('#login-password.tab-pane.active app-user-login-form');
       if (new URL(page.url()).origin !== WEBSITE) throw new Error('Unexpected Max login origin');
     },
     fields: [

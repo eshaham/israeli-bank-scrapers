@@ -105,12 +105,29 @@ describe('Max scraper', () => {
       expect(page.evaluate).toHaveBeenCalledWith(expect.any(Function), `${website}/api/registered/getHomePageData`);
     });
 
+    test('waits for visible website controls even when animation frames are suspended', async () => {
+      const { scraper, page } = setup(400);
+      await scraper.login(credentials);
+      const [ready, options, selector] = page.waitForFunction.mock.calls[0];
+      expect(options.polling).toBe(200);
+      expect(selector).toBe('.personal-area > a.go-to-personal-area');
+      const control = { getClientRects: jest.fn().mockReturnValue([]) };
+      const document = { querySelector: () => control };
+      const getComputedStyle = () => ({ visibility: 'visible' });
+      const visible = () =>
+        runInNewContext(`(${ready.toString()})(selector)`, { selector, document, getComputedStyle });
+      expect(visible()).toBe(false);
+      control.getClientRects.mockReturnValue([{}]);
+      expect(visible()).toBe(true);
+    });
+
     test('waits for a visible error dialog before classifying a website login failure', async () => {
       const { scraper, page } = setup(400, true, 204, 4, '/login');
       const location = { href: page.url() };
       const dialog = { getClientRects: jest.fn().mockReturnValue([]) };
       const document = { querySelector: () => dialog };
       page.waitForFunction.mockImplementation((fn, _options, urls, dialogs) => {
+        if (!dialogs) return;
         const ready = () => runInNewContext(`(${fn.toString()})(urls, dialogs)`, { urls, dialogs, location, document });
         expect(ready()).toBe(false);
         dialog.getClientRects.mockReturnValue([{}]);
@@ -120,7 +137,7 @@ describe('Max scraper', () => {
         runInNewContext(`(${fn.toString()})(selector)`, { selector, document }),
       );
       await expect(scraper.login(credentials)).resolves.toMatchObject({ errorType: LoginResults.InvalidPassword });
-      expect(page.waitForFunction).toHaveBeenCalledTimes(1);
+      expect(page.waitForFunction).toHaveBeenCalledTimes(4);
     });
 
     test('keeps the API session when login succeeds', async () => {
