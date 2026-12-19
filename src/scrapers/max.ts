@@ -261,8 +261,8 @@ export function getMemo({
   return promotion ? [memo, promotion].filter(Boolean).join(' | ') : memo;
 }
 
-function mapTransaction(rawTransaction: ScrapedTransaction, options?: ScraperOptions): Transaction {
-  const isPending = rawTransaction.paymentDate === null;
+export function mapTransaction(rawTransaction: ScrapedTransaction, options?: ScraperOptions): Transaction {
+  const isPending = !rawTransaction.paymentDate;
   const processedDate = moment(isPending ? rawTransaction.purchaseDate : rawTransaction.paymentDate).toISOString();
   const status = isPending ? TransactionStatuses.Pending : TransactionStatuses.Completed;
 
