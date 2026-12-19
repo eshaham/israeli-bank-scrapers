@@ -98,4 +98,12 @@ describe('Mizrahi fetchAccount request ordering', () => {
     });
     expect(page.$).toHaveBeenCalledWith(PENDING_LINK);
   });
+
+  test('reports a readable error when the API failure response has no messages', async () => {
+    const page = createPage({ pendingLinkPresent: false });
+    page.evaluate.mockResolvedValue([JSON.stringify({ header: { success: false, messages: [] } }), 200]);
+    const scraper = createScraper(page);
+
+    await expect((scraper as any).fetchAccount()).rejects.toThrow('Error fetching transaction. Response message: ');
+  });
 });

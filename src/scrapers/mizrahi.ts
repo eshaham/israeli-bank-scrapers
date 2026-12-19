@@ -413,10 +413,8 @@ class MizrahiScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> 
       apiHeaders,
     );
 
-    if (!response || response.header.success === false) {
-      throw new Error(
-        `Error fetching transaction. Response message: ${response ? response.header.messages[0].text : ''}`,
-      );
+    if (!response || response.header?.success === false) {
+      throw new Error(`Error fetching transaction. Response message: ${response?.header?.messages?.[0]?.text ?? ''}`);
     }
 
     const relevantRows = response.body.table.rows.filter(row => row.RecTypeSpecified);
