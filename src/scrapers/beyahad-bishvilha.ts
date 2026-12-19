@@ -147,7 +147,13 @@ function getPossibleLoginResults(): PossibleLoginResults {
   const urls: PossibleLoginResults = {};
   urls[LoginResults.Success] = [SUCCESS_URL];
   urls[LoginResults.ChangePassword] = []; // TODO
-  urls[LoginResults.InvalidPassword] = []; // TODO
+  urls[LoginResults.InvalidPassword] = [
+    async options => {
+      const page = options?.page;
+      if (!page) return false;
+      return !!(await page.$('.custom-input-error-label'));
+    },
+  ];
   urls[LoginResults.UnknownError] = []; // TODO
   return urls;
 }
@@ -174,7 +180,7 @@ class BeyahadBishvilhaScraper extends BaseScraperWithBrowser<ScraperSpecificCred
       loginUrl: LOGIN_URL,
       fields: createLoginFields(credentials),
       submitButtonSelector: async () => {
-        const button = await this.page.$('xpath//button[contains(., "התחבר")]');
+        const button = await this.page.$('xpath=//button[contains(., "התחבר")]');
         if (button) {
           await button.click();
         }
