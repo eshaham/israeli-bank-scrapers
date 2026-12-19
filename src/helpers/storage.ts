@@ -7,5 +7,9 @@ export async function getFromSessionStorage<T>(page: Page, key: string): Promise
 
   if (!strData) return null;
 
-  return JSON.parse(strData) as T;
+  try {
+    return JSON.parse(strData) as T;
+  } catch {
+    return null;
+  }
 }
