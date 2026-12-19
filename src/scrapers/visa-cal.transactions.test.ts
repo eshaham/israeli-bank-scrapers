@@ -19,4 +19,24 @@ describe('Visa Cal convertParsedDataToTransactions', () => {
 
     expect(result).toEqual([]);
   });
+
+  test('tolerates debit-date entries without a transactions array', () => {
+    const result = convertParsedDataToTransactions(
+      [
+        {
+          result: {
+            bankAccounts: [
+              {
+                debitDates: [{}],
+                immidiateDebits: { debitDays: [{ transactions: undefined }] },
+              },
+            ],
+          },
+        } as any,
+      ],
+      null,
+    );
+
+    expect(result).toEqual([]);
+  });
 });

@@ -363,7 +363,7 @@ export function convertParsedDataToTransactions(
   const regularDebitDays = bankAccounts.flatMap(accounts => accounts.debitDates ?? []);
   const immediateDebitDays = bankAccounts.flatMap(accounts => accounts.immidiateDebits?.debitDays ?? []);
   const completedTransactions = [...regularDebitDays, ...immediateDebitDays].flatMap(
-    debitDate => debitDate.transactions,
+    debitDate => debitDate.transactions ?? [],
   );
 
   const all: (ScrapedTransaction | ScrapedPendingTransaction)[] = [...pendingTransactions, ...completedTransactions];
