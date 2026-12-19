@@ -49,22 +49,25 @@ export function filterOldTransactions(txns: Transaction[], startMoment: Moment, 
   });
 }
 
+function isEmptyValue(value: unknown): boolean {
+  if (value === null || value === undefined || value === '') return true;
+  if (Array.isArray(value)) return value.length === 0;
+  if (typeof value === 'object') return Object.keys(value).length === 0;
+  return false;
+}
+
 /**
- * Recursively remove null, undefined, empty string, and empty array values from objects and arrays.
+ * Recursively remove null, undefined, empty string, and empty array/object values from objects and arrays.
  */
 function removeEmptyValues<T>(value: T): T {
   if (Array.isArray(value)) {
-    return value.map(item => removeEmptyValues(item)) as unknown as T;
+    return value.map(item => removeEmptyValues(item)).filter(item => !isEmptyValue(item)) as unknown as T;
   }
 
   if (value && typeof value === 'object') {
     const entries = Object.entries(value as Record<string, unknown>)
-      .filter(([, v]) => {
-        if (v === null || v === undefined || v === '') return false;
-        if (Array.isArray(v) && v.length === 0) return false;
-        return true;
-      })
-      .map(([k, v]) => [k, removeEmptyValues(v)]);
+      .map(([k, v]) => [k, removeEmptyValues(v)] as const)
+      .filter(([, v]) => !isEmptyValue(v));
 
     return Object.fromEntries(entries) as unknown as T;
   }
