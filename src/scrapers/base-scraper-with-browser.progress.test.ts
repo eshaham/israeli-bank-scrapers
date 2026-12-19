@@ -49,6 +49,7 @@ function createScraper(
     screenshot: options.screenshotError
       ? jest.fn().mockRejectedValue(options.screenshotError)
       : jest.fn().mockResolvedValue(undefined),
+    goto: jest.fn().mockResolvedValue({ ok: () => true, status: () => 200 }),
   };
   const browser = {
     newPage: jest.fn().mockResolvedValue(page),
@@ -113,5 +114,24 @@ describe('BaseScraperWithBrowser progress events', () => {
     await scraper.terminate(false);
 
     expect(page.close).toHaveBeenCalledTimes(1);
+  });
+
+  test('retries navigation when goto throws a network error', async () => {
+    const { scraper, page } = createScraper();
+    await scraper.initialize();
+    page.goto
+      .mockRejectedValueOnce(new Error('net::ERR_TIMED_OUT'))
+      .mockResolvedValueOnce({ ok: () => true, status: () => 200 });
+
+    await expect(scraper.navigateTo('https://example.test', 'load', 1)).resolves.toBeUndefined();
+    expect(page.goto).toHaveBeenCalledTimes(2);
+  });
+
+  test('rethrows the navigation error after retries are exhausted', async () => {
+    const { scraper, page } = createScraper();
+    await scraper.initialize();
+    page.goto.mockRejectedValue(new Error('net::ERR_NAME_NOT_RESOLVED'));
+
+    await expect(scraper.navigateTo('https://example.test', 'load', 0)).rejects.toThrow('net::ERR_NAME_NOT_RESOLVED');
   });
 });

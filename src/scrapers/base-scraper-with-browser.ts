@@ -191,25 +191,30 @@ class BaseScraperWithBrowser<TCredentials extends ScraperCredentials> extends Ba
     waitUntil: PuppeteerLifeCycleEvent | undefined = 'load',
     retries = this.options.navigationRetryCount ?? 0,
   ): Promise<void> {
-    const response = await this.page?.goto(url, { waitUntil });
-    if (response === null) {
-      // note: response will be null when navigating to same url while changing the hash part.
-      // the condition below will always accept null as valid result.
-      return;
-    }
-
-    if (!response) {
-      throw new Error(`Error while trying to navigate to url ${url}, response is undefined`);
-    }
-
-    if (!response.ok()) {
-      const status = response.status();
-      if (retries > 0) {
-        debug(`Failed to navigate to url ${url}, status code: ${status}, retrying ${retries} more times`);
-        await this.navigateTo(url, waitUntil, retries - 1);
-      } else {
-        throw new Error(`Failed to navigate to url ${url}, status code: ${status}`);
+    try {
+      const response = await this.page?.goto(url, { waitUntil });
+      if (response === null) {
+        // note: response will be null when navigating to same url while changing the hash part.
+        // the condition below will always accept null as valid result.
+        return;
       }
+
+      if (!response) {
+        throw new Error(`Error while trying to navigate to url ${url}, response is undefined`);
+      }
+
+      if (!response.ok()) {
+        throw new Error(`Failed to navigate to url ${url}, status code: ${response.status()}`);
+      }
+    } catch (error) {
+      if (retries > 0) {
+        debug(
+          `Failed to navigate to url ${url}, retrying ${retries} more times. Error: ${(error as Error).message}`,
+        );
+        await this.navigateTo(url, waitUntil, retries - 1);
+        return;
+      }
+      throw error;
     }
   }
 
