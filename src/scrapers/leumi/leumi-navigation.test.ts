@@ -4,8 +4,9 @@ import { openTransactionsPage } from './leumi';
 const HOME_URL = 'https://hb2.bankleumi.co.il/eBanking/SO/SPA.aspx#/hpsummary';
 
 /** A page whose search button shows up on the given attempt, or never. */
-function createPage(opensOnAttempt: number | null, finalUrl = HOME_URL) {
+function createPage(opensOnAttempt: number | null, finalUrl = HOME_URL, failingNavigations = 0) {
   let attempts = 0;
+  let navigations = 0;
   const page = {
     waitForSelector: jest.fn(() => {
       attempts += 1;
@@ -14,7 +15,17 @@ function createPage(opensOnAttempt: number | null, finalUrl = HOME_URL) {
     reload: jest.fn(() => Promise.resolve(null)),
     url: () => finalUrl,
   };
-  const scraper = { navigateTo: jest.fn(() => Promise.resolve()) };
+  const scraper = {
+    navigateTo: jest.fn(() => {
+      navigations += 1;
+      if (navigations <= failingNavigations) {
+        // The attempt ends here, so it uses up its turn without waiting for the button.
+        attempts += 1;
+        return Promise.reject(new Error('net::ERR_CONNECTION_RESET'));
+      }
+      return Promise.resolve();
+    }),
+  };
   return { page, scraper, open: () => openTransactionsPage(scraper, page as unknown as Page) };
 }
 
@@ -45,5 +56,29 @@ describe('openTransactionsPage', () => {
       'https://hb2.bankleumi.co.il/eBanking/SO/SPA.aspx#/ts/BusinessAccountTrx?WidgetPar=1',
     );
     await expect(open()).resolves.toBeUndefined();
+  });
+
+  test('retries when a navigation fails instead of giving up', async () => {
+    const { page, scraper, open } = createPage(2, HOME_URL, 1);
+    await open();
+    expect(scraper.navigateTo).toHaveBeenCalledTimes(2);
+    expect(page.reload).toHaveBeenCalledTimes(1);
+  });
+
+  test('retries when a reload fails', async () => {
+    const { page, scraper, open } = createPage(2);
+    page.reload.mockImplementationOnce(() => Promise.reject(new Error('Navigation timeout')));
+    await open();
+    expect(scraper.navigateTo).toHaveBeenCalledTimes(3);
+    expect(page.reload).toHaveBeenCalledTimes(2);
+  });
+
+  test('keeps the last error when every navigation fails', async () => {
+    const { scraper, open } = createPage(null, HOME_URL, 3);
+    const error = await open().catch((e: Error) => e);
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toContain('the site stayed on /eBanking/SO/SPA.aspx#/hpsummary');
+    expect(((error as Error).cause as Error).message).toBe('net::ERR_CONNECTION_RESET');
+    expect(scraper.navigateTo).toHaveBeenCalledTimes(3);
   });
 });

@@ -216,25 +216,32 @@ async function fetchTransactionsForAccount(
  * Login lands on the same single-page app, so going to the transactions page only changes the hash of
  * the URL. An app that is still starting can miss that change and stay on an empty home page. Reloading
  * makes it start on the requested page, within the same session and without another login.
+ *
+ * A failed navigation or reload counts as a failed attempt too, so it is retried like a missing button.
+ * In the worst case this takes 3 attempts of up to 20 seconds each to wait for the button, about a minute,
+ * plus the time the navigations and reloads take, before it gives up.
  */
 export async function openTransactionsPage(scraper: Pick<LeumiScraper, 'navigateTo'>, page: Page): Promise<void> {
+  let lastError: unknown;
   for (let attempt = 1; attempt <= OPEN_TRANSACTIONS_ATTEMPTS; attempt += 1) {
-    await scraper.navigateTo(TRANSACTIONS_URL);
-    if (attempt > 1) {
-      await page.reload({ waitUntil: 'load' });
-    }
-
     try {
+      await scraper.navigateTo(TRANSACTIONS_URL);
+      if (attempt > 1) {
+        await page.reload({ waitUntil: 'load' });
+      }
       await waitUntilElementFound(page, ADVANCED_SEARCH_SELECTOR, true, OPEN_TRANSACTIONS_TIMEOUT);
       return;
     } catch (error) {
+      lastError = error;
       debug('transactions page did not open on attempt %d of %d: %s', attempt, OPEN_TRANSACTIONS_ATTEMPTS, error);
     }
   }
 
   const { pathname, hash } = new URL(page.url());
   if (!hash.startsWith(TRANSACTIONS_ROUTE)) {
-    throw new Error(`The transactions page did not open, the site stayed on ${pathname}${hash.split('?')[0]}`);
+    throw new Error(`The transactions page did not open, the site stayed on ${pathname}${hash.split('?')[0]}`, {
+      cause: lastError,
+    });
   }
 }
 
