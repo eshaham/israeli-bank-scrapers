@@ -336,7 +336,13 @@ export default class OneZeroScraper extends BaseScraper<ScraperSpecificCredentia
       {},
       { authorization: `Bearer ${this.accessToken}` },
     );
-    const portfolios = result.customer.flatMap(customer => customer.portfolios || []);
+    if (!Array.isArray(result?.customer) || result.customer.length === 0) {
+      return createGenericError('No customer data found');
+    }
+
+    const portfolios = result.customer
+      .flatMap(customer => customer.portfolios || [])
+      .filter(portfolio => (portfolio.accounts?.length ?? 0) > 0);
 
     return {
       success: true,
