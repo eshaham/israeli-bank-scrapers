@@ -118,6 +118,8 @@ The structure of the result object is as follows:
 new Date(txn.date).toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' }); // '2026-11-10'
 ```
 
+On Node.js 26+, `Temporal.Instant.from(txn.date).toZonedDateTimeISO('Asia/Jerusalem').toPlainDate().toString()` returns the calendar date directly. The package still supports Node.js 22.22.2, so the `Intl`-based example above is the portable option.
+
 You can also use the `SCRAPERS` list to get scraper metadata:
 ```node
 import { SCRAPERS } from 'israeli-bank-scrapers';
