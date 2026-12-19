@@ -58,6 +58,24 @@ describe('parseForeignAmount', () => {
   test('returns 0 for text with no digits', () => {
     expect(parseForeignAmount('N/A')).toBe(0);
   });
+
+  test('parses negative amounts with leading, trailing, unicode minus, or parentheses', () => {
+    expect(parseForeignAmount('-1,234.56')).toBe(-1234.56);
+    expect(parseForeignAmount(' - 1,234.56 ')).toBe(-1234.56);
+    expect(parseForeignAmount('1,234.56-')).toBe(-1234.56);
+    expect(parseForeignAmount('1,234.56−')).toBe(-1234.56);
+    expect(parseForeignAmount('(1,234.56)')).toBe(-1234.56);
+  });
+
+  test('strips currency symbols and bidi marks', () => {
+    expect(parseForeignAmount('₪ 1,234.56')).toBe(1234.56);
+    expect(parseForeignAmount('\u200f1,234.56\u200e')).toBe(1234.56);
+  });
+
+  test('returns 0 for malformed numeric strings', () => {
+    expect(parseForeignAmount('12-34')).toBe(0);
+    expect(parseForeignAmount('1.2.3')).toBe(0);
+  });
 });
 
 describe('getForeignTransactionAmount', () => {

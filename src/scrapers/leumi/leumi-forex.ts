@@ -96,8 +96,37 @@ export function mapForeignCurrency(label: string): string | undefined {
 }
 
 export function parseForeignAmount(cellText: string): number {
-  const parsed = parseFloat((cellText || '').replace(/,/g, '').replace(/[^\d.-]/g, ''));
-  return Number.isNaN(parsed) ? 0 : parsed;
+  const trimmed = (cellText || '').trim();
+  if (!trimmed) {
+    return 0;
+  }
+
+  let text = trimmed.replace(/[,\s\u00a0\u200e\u200f\u202a-\u202e]/g, '').replace(/\u2212/g, '-');
+  let isNegative = false;
+  if (/^\(.+\)$/.test(text)) {
+    isNegative = true;
+    text = text.slice(1, -1);
+  }
+
+  if (text.startsWith('-')) {
+    isNegative = true;
+    text = text.slice(1);
+  } else if (text.endsWith('-')) {
+    isNegative = true;
+    text = text.slice(0, -1);
+  }
+
+  if (text.includes('-')) {
+    return 0;
+  }
+
+  const cleaned = text.replace(/[^\d.]/g, '');
+  if (!/^\d*\.?\d+$/.test(cleaned)) {
+    return 0;
+  }
+
+  const parsed = Number.parseFloat(cleaned);
+  return isNegative ? -parsed : parsed;
 }
 
 /**
