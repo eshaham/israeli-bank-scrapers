@@ -20,7 +20,7 @@ const SAVINGS_URL = `${BASE_URL}/uiapiproxy/v1/digital-retails/mobile/accounts/1
 
 const DATE_FORMAT = 'DD.MM.YY';
 const ACCOUNT_BLOCKED_MSG = 'המנוי חסום';
-const INVALID_PASSWORD_MSG = 'אחד או יותר מפרטי ההזדהות שמסרת שגויים. ניתן לנסות שוב';
+const INVALID_PASSWORD_MSG = 'אחד או יותר מפרטי ההזדהות';
 const CHANGE_PASSWORD_MODAL_SELECTOR = 'form input[name="newPwd"]';
 
 interface SavingsDepositItem {
@@ -67,11 +67,10 @@ function getPossibleLoginResults() {
         if (!options || !options.page) {
           throw new Error('missing page options argument');
         }
-        const errorMessage = await pageEvalAll(options.page, 'svg#Capa_1', '', element => {
-          return (element[0]?.parentElement?.children[1] as HTMLDivElement)?.innerText;
-        });
-
-        return errorMessage?.startsWith(INVALID_PASSWORD_MSG);
+        // The legacy svg#Capa_1 icon anchor no longer exists on the redesigned logon page;
+        // detect the stable invalid-credentials phrasing anywhere in the page text.
+        const bodyText = await options.page.evaluate(() => document.body?.innerText ?? '');
+        return bodyText.includes(INVALID_PASSWORD_MSG);
       },
     ],
     [LoginResults.AccountBlocked]: [
@@ -326,11 +325,11 @@ async function navigateToLogin(page: Page): Promise<void> {
   ]);
 }
 
-async function waitForPostLogin(page: Page): Promise<void> {
+export async function waitForPostLogin(page: Page): Promise<void> {
   await Promise.race([
     waitUntilElementFound(page, 'a[title="דלג לחשבון"]', true, 60000),
     waitUntilElementFound(page, 'div.main-content', false, 60000),
-    page.waitForSelector(`xpath//div[contains(string(),"${INVALID_PASSWORD_MSG}")]`),
+    page.waitForSelector(`xpath///div[contains(string(),"${INVALID_PASSWORD_MSG}")]`),
     waitUntilElementFound(page, CHANGE_PASSWORD_MODAL_SELECTOR, true, 60000),
   ]);
 }
