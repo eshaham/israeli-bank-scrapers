@@ -24,6 +24,17 @@ describe('Beyahad Bishvilha login', () => {
     expect(click).toHaveBeenCalledTimes(1);
   });
 
+  test('fails fast when the submit button is missing', async () => {
+    const page = { $: jest.fn().mockResolvedValue(null) };
+    const scraper = createScraper();
+    (scraper as any).page = page;
+
+    const submit = scraper.getLoginOptions({ id: 'user', password: 'password' }).submitButtonSelector;
+    if (typeof submit !== 'function') throw new Error('expected submitButtonSelector function');
+
+    await expect(submit()).rejects.toThrow('Login submit button not found');
+  });
+
   test('detects the login error label as an invalid password', async () => {
     const conditions = createScraper().getLoginOptions({ id: 'user', password: 'password' }).possibleResults[
       LoginResults.InvalidPassword

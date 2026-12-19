@@ -181,9 +181,10 @@ class BeyahadBishvilhaScraper extends BaseScraperWithBrowser<ScraperSpecificCred
       fields: createLoginFields(credentials),
       submitButtonSelector: async () => {
         const button = await this.page.$('xpath=//button[contains(., "התחבר")]');
-        if (button) {
-          await button.click();
+        if (!button) {
+          throw new Error('Login submit button not found');
         }
+        await button.click();
       },
       possibleResults: getPossibleLoginResults(),
     };
