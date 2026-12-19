@@ -103,16 +103,16 @@ class BaseScraperWithBrowser<TCredentials extends ScraperCredentials> extends Ba
     debug('initialize scraper');
 
     const page = await this.initializePage();
-    await page.setCacheEnabled(false); // Clear cache and avoid 300's response status
-
     if (!page) {
       debug('failed to initiate a browser page, exit');
       return;
     }
 
     this.page = page;
-
+    // Register cleanup before any page setup so a setup failure (cache, preparePage, viewport) still closes the page.
     this.cleanups.push(() => page.close());
+
+    await page.setCacheEnabled(false); // Clear cache and avoid 300's response status
 
     if (this.options.defaultTimeout) {
       this.page.setDefaultTimeout(this.options.defaultTimeout);

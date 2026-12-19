@@ -31,9 +31,18 @@ class ProgressScraper extends BaseScraperWithBrowser<TestCredentials> {
 
 const credentials: TestCredentials = { userCode: 'user', password: 'password' };
 
-function createScraper(options: { screenshotError?: Error; storeFailureScreenShotPath?: string } = {}) {
+function createScraper(
+  options: {
+    screenshotError?: Error;
+    storeFailureScreenShotPath?: string;
+    cacheError?: Error;
+    useBrowserContext?: boolean;
+  } = {},
+) {
   const page = {
-    setCacheEnabled: jest.fn().mockResolvedValue(undefined),
+    setCacheEnabled: options.cacheError
+      ? jest.fn().mockRejectedValue(options.cacheError)
+      : jest.fn().mockResolvedValue(undefined),
     setViewport: jest.fn().mockResolvedValue(undefined),
     on: jest.fn(),
     close: jest.fn().mockResolvedValue(undefined),
@@ -49,8 +58,9 @@ function createScraper(options: { screenshotError?: Error; storeFailureScreenSho
   const scraper = new ProgressScraper({
     companyId: CompanyTypes.hapoalim,
     startDate: new Date('2026-01-01T00:00:00Z'),
-    browser: browser as any,
-    skipCloseBrowser: true,
+    ...(options.useBrowserContext
+      ? { browserContext: browser as any }
+      : { browser: browser as any, skipCloseBrowser: true }),
     storeFailureScreenShotPath: options.storeFailureScreenShotPath,
   });
 
@@ -90,6 +100,18 @@ describe('BaseScraperWithBrowser progress events', () => {
       errorMessage: 'fetch failed',
     });
     expect(page.screenshot).toHaveBeenCalledWith({ path: 'failure.png', fullPage: true });
+    expect(page.close).toHaveBeenCalledTimes(1);
+  });
+
+  test('registers page cleanup before page setup fails', async () => {
+    const { scraper, page } = createScraper({
+      cacheError: new Error('setCacheEnabled failed'),
+      useBrowserContext: true,
+    });
+
+    await expect(scraper.initialize()).rejects.toThrow('setCacheEnabled failed');
+    await scraper.terminate(false);
+
     expect(page.close).toHaveBeenCalledTimes(1);
   });
 });
