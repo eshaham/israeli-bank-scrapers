@@ -73,7 +73,13 @@ class BehatsdaaScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials
       },
       possibleResults: {
         [LoginResults.Success]: [`${BASE_URL}/`],
-        [LoginResults.InvalidPassword]: ['.custom-input-error-label'],
+        [LoginResults.InvalidPassword]: [
+          async options => {
+            const page = options?.page;
+            if (!page) return false;
+            return !!(await page.$('.custom-input-error-label'));
+          },
+        ],
       },
       submitButtonSelector: async () => {
         await sleep(1000);
@@ -115,9 +121,10 @@ class BehatsdaaScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials
 
     debug('Data fetched');
 
-    if (res?.errorDescription || res?.data?.errorDescription) {
-      debug('Error fetching data', res.errorDescription || res.data?.errorDescription);
-      return { success: false, errorMessage: res.errorDescription };
+    const errorMessage = res?.errorDescription || res?.data?.errorDescription;
+    if (errorMessage) {
+      debug('Error fetching data', errorMessage);
+      return { success: false, errorMessage };
     }
 
     if (!res?.data) {

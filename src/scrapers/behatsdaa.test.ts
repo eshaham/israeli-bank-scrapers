@@ -16,6 +16,41 @@ describe('Behatsdaa scraper', () => {
     expect(SCRAPERS[CompanyTypes.behatsdaa].loginFields).toContain('password');
   });
 
+  it('should detect the login error label as an invalid password', async () => {
+    const scraper = new BehatsdaaScraper({
+      ...testsConfig.options,
+      companyId: CompanyTypes.behatsdaa,
+    });
+    const conditions = scraper.getLoginOptions({ id: 'test-id', password: 'test-password' }).possibleResults[
+      LoginResults.InvalidPassword
+    ];
+    const detector = conditions?.find(condition => typeof condition === 'function');
+
+    expect(typeof detector).toBe('function');
+    const page = { $: jest.fn().mockResolvedValueOnce({}).mockResolvedValueOnce(null) };
+    await expect((detector as (options: any) => Promise<boolean>)({ page })).resolves.toBe(true);
+    await expect((detector as (options: any) => Promise<boolean>)({ page })).resolves.toBe(false);
+    expect(page.$).toHaveBeenCalledWith('.custom-input-error-label');
+  });
+
+  it.each([
+    ['top-level', { errorDescription: 'Session expired' }],
+    ['nested', { data: { errorDescription: 'Session expired' } }],
+  ])('should preserve a %s purchase-history error message', async (_location, response) => {
+    const scraper = new BehatsdaaScraper({
+      ...testsConfig.options,
+      companyId: CompanyTypes.behatsdaa,
+    });
+    (scraper as any).page = {
+      evaluate: jest
+        .fn()
+        .mockResolvedValueOnce('token')
+        .mockResolvedValueOnce([JSON.stringify(response), 200]),
+    };
+
+    await expect(scraper.fetchData()).resolves.toEqual({ success: false, errorMessage: 'Session expired' });
+  });
+
   maybeTestCompanyAPI(CompanyTypes.behatsdaa, config => config.companyAPI.invalidPassword)(
     'should fail on invalid user/password"',
     async () => {
