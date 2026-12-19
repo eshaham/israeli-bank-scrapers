@@ -8,6 +8,7 @@ import {
   SHEKEL_CURRENCY,
   SHEKEL_CURRENCY_SYMBOL,
 } from '../constants';
+import { parseAmount } from '../helpers/amounts';
 import { getDebug } from '../helpers/debug';
 import { pageEval, pageEvalAll, waitUntilElementFound } from '../helpers/elements-interactions';
 import { getRawTransaction, filterOldTransactions } from '../helpers/transactions';
@@ -30,23 +31,23 @@ interface ScrapedTransaction {
   identifier: string;
 }
 
-function getAmountData(amountStr: string) {
-  const amountStrCln = amountStr.replace(',', '');
+export function getAmountData(amountStr: string) {
+  const amountStrCln = amountStr.trim();
   let currency: string | null = null;
   let amount: number | null = null;
   if (amountStrCln.includes(SHEKEL_CURRENCY_SYMBOL)) {
-    amount = parseFloat(amountStrCln.replace(SHEKEL_CURRENCY_SYMBOL, ''));
+    amount = parseAmount(amountStrCln.replace(SHEKEL_CURRENCY_SYMBOL, ''));
     currency = SHEKEL_CURRENCY;
   } else if (amountStrCln.includes(DOLLAR_CURRENCY_SYMBOL)) {
-    amount = parseFloat(amountStrCln.replace(DOLLAR_CURRENCY_SYMBOL, ''));
+    amount = parseAmount(amountStrCln.replace(DOLLAR_CURRENCY_SYMBOL, ''));
     currency = DOLLAR_CURRENCY;
   } else if (amountStrCln.includes(EURO_CURRENCY_SYMBOL)) {
-    amount = parseFloat(amountStrCln.replace(EURO_CURRENCY_SYMBOL, ''));
+    amount = parseAmount(amountStrCln.replace(EURO_CURRENCY_SYMBOL, ''));
     currency = EURO_CURRENCY;
   } else {
-    const parts = amountStrCln.split(' ');
-    [currency] = parts;
-    amount = parseFloat(parts[1]);
+    const [currencyPart, ...amountParts] = amountStrCln.split(/\s+/);
+    currency = currencyPart;
+    amount = parseAmount(amountParts.join(''));
   }
 
   return {
