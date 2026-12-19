@@ -113,10 +113,10 @@ interface HomePageDataResult {
 
 const categories = new Map<number, string>();
 
-function getTransactionsUrl(monthMoment: Moment) {
+export function getTransactionsUrl(monthMoment: Moment) {
   const month = monthMoment.month() + 1;
   const year = monthMoment.year();
-  const date = `${year}-${month}-01`;
+  const date = `${year}-${String(month).padStart(2, '0')}-01`;
 
   /**
    * url explanation:
