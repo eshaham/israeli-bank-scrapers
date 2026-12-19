@@ -1,0 +1,22 @@
+import moment from 'moment';
+import { fetchTransactionsForMonth } from './max';
+
+describe('Max fetchTransactionsForMonth', () => {
+  test('returns an empty map when the month response has no transactions array', async () => {
+    const page = {
+      evaluate: jest.fn().mockResolvedValue([JSON.stringify({ result: {} }), 200]),
+      url: jest.fn().mockReturnValue('https://onlinelcapi.max.co.il/test'),
+    };
+
+    await expect(fetchTransactionsForMonth(page as any, moment('2026-01-15'))).resolves.toEqual({});
+  });
+
+  test('returns an empty map when the month response has no result', async () => {
+    const page = {
+      evaluate: jest.fn().mockResolvedValue([JSON.stringify({}), 200]),
+      url: jest.fn().mockReturnValue('https://onlinelcapi.max.co.il/test'),
+    };
+
+    await expect(fetchTransactionsForMonth(page as any, moment('2026-01-15'))).resolves.toEqual({});
+  });
+});
