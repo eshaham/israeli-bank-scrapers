@@ -204,15 +204,15 @@ async function extractTransactions(page: Page | Frame, tableLocator: string, tra
   return txns;
 }
 
-async function isNoTransactionInDateRangeError(page: Page | Frame) {
+async function getAccountErrorMessage(page: Page | Frame): Promise<string | null> {
   const hasErrorInfoElement = await elementPresentOnPage(page, `.${ERROR_MESSAGE_CLASS}`);
-  if (hasErrorInfoElement) {
-    const errorText = await page.$eval(`.${ERROR_MESSAGE_CLASS}`, errorElement => {
-      return (errorElement as HTMLElement).innerText;
-    });
-    return errorText.trim() === NO_TRANSACTION_IN_DATE_RANGE_TEXT;
+  if (!hasErrorInfoElement) {
+    return null;
   }
-  return false;
+  const errorText = await page.$eval(`.${ERROR_MESSAGE_CLASS}`, errorElement => {
+    return (errorElement as HTMLElement).innerText;
+  });
+  return errorText.trim();
 }
 
 async function searchByDates(page: Page | Frame, startDate: Moment) {
@@ -270,15 +270,18 @@ async function scrapeTransactions(
   return convertTransactions(txns, options);
 }
 
-async function getAccountTransactions(page: Page | Frame, options?: ScraperOptions) {
+export async function getAccountTransactions(page: Page | Frame, options?: ScraperOptions) {
   await Promise.race([
     waitUntilElementFound(page, "div[id*='divTable']", false),
     waitUntilElementFound(page, `.${ERROR_MESSAGE_CLASS}`, false),
   ]);
 
-  const noTransactionInRangeError = await isNoTransactionInDateRangeError(page);
-  if (noTransactionInRangeError) {
-    return [];
+  const accountError = await getAccountErrorMessage(page);
+  if (accountError !== null) {
+    if (accountError === NO_TRANSACTION_IN_DATE_RANGE_TEXT) {
+      return [];
+    }
+    throw new Error(`Error while fetching transactions: ${accountError}`);
   }
 
   const pendingTxns = await scrapeTransactions(
@@ -333,12 +336,12 @@ async function fetchAccountData(page: Page | Frame, startDate: Moment, options?:
   };
 }
 
-async function getAccountIdsOldUI(page: Page): Promise<string[]> {
+export async function getAccountIdsOldUI(page: Page): Promise<string[]> {
   return page.evaluate(() => {
     const selectElement = document.getElementById('account_num_select');
     const options = selectElement ? selectElement.querySelectorAll('option') : [];
     if (!options) return [];
-    return Array.from(options, option => option.value);
+    return Array.from(options, option => option.value).filter(value => value.trim() !== '');
   });
 }
 
