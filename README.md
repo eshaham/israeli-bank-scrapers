@@ -398,7 +398,16 @@ const credentials = {
 This scraper supports fetching transaction from up to six months.
 
 ## Beyhad Bishvilha
-This scraper expects the following credentials object::
+This scraper expects the following credentials object:
+```node
+const credentials = {
+  id: <user identification number>,
+  password: <user password>
+};
+```
+
+## Behatsdaa
+This scraper expects the following credentials object:
 ```node
 const credentials = {
   id: <user identification number>,
