@@ -1,11 +1,14 @@
 import { CompanyTypes, ScraperProgressTypes } from '../definitions';
 import { type ScraperCredentials, type ScraperLoginResult } from './interface';
 import { BaseScraperWithBrowser } from './base-scraper-with-browser';
+import { ScraperErrorTypes } from './errors';
 
 type TestCredentials = Extract<ScraperCredentials, { userCode: string }>;
 
 class ProgressScraper extends BaseScraperWithBrowser<TestCredentials> {
   progress: ScraperProgressTypes[] = [];
+
+  failFetch = false;
 
   protected emitProgress(type: ScraperProgressTypes): void {
     this.progress.push(type);
@@ -19,35 +22,44 @@ class ProgressScraper extends BaseScraperWithBrowser<TestCredentials> {
   }
 
   protected fetchData() {
+    if (this.failFetch) {
+      return Promise.reject(new Error('fetch failed'));
+    }
     return Promise.resolve({ success: true as const, accounts: [] });
   }
 }
 
 const credentials: TestCredentials = { userCode: 'user', password: 'password' };
 
-function createScraper() {
+function createScraper(options: { screenshotError?: Error; storeFailureScreenShotPath?: string } = {}) {
   const page = {
     setCacheEnabled: jest.fn().mockResolvedValue(undefined),
     setViewport: jest.fn().mockResolvedValue(undefined),
     on: jest.fn(),
     close: jest.fn().mockResolvedValue(undefined),
+    screenshot: options.screenshotError
+      ? jest.fn().mockRejectedValue(options.screenshotError)
+      : jest.fn().mockResolvedValue(undefined),
   };
   const browser = {
     newPage: jest.fn().mockResolvedValue(page),
     close: jest.fn().mockResolvedValue(undefined),
   };
 
-  return new ProgressScraper({
+  const scraper = new ProgressScraper({
     companyId: CompanyTypes.hapoalim,
     startDate: new Date('2026-01-01T00:00:00Z'),
     browser: browser as any,
     skipCloseBrowser: true,
+    storeFailureScreenShotPath: options.storeFailureScreenShotPath,
   });
+
+  return { scraper, page };
 }
 
 describe('BaseScraperWithBrowser progress events', () => {
   test('emits Initializing exactly once per scrape', async () => {
-    const scraper = createScraper();
+    const { scraper } = createScraper();
 
     const result = await scraper.scrape(credentials);
 
@@ -61,5 +73,23 @@ describe('BaseScraperWithBrowser progress events', () => {
       ScraperProgressTypes.Terminating,
       ScraperProgressTypes.EndScraping,
     ]);
+  });
+
+  test('still cleans up the browser when the failure screenshot fails', async () => {
+    const { scraper, page } = createScraper({
+      screenshotError: new Error('screenshot failed'),
+      storeFailureScreenShotPath: 'failure.png',
+    });
+    scraper.failFetch = true;
+
+    const result = await scraper.scrape(credentials);
+
+    expect(result).toEqual({
+      success: false,
+      errorType: ScraperErrorTypes.Generic,
+      errorMessage: 'fetch failed',
+    });
+    expect(page.screenshot).toHaveBeenCalledWith({ path: 'failure.png', fullPage: true });
+    expect(page.close).toHaveBeenCalledTimes(1);
   });
 });

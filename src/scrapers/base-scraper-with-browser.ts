@@ -289,12 +289,16 @@ class BaseScraperWithBrowser<TCredentials extends ScraperCredentials> extends Ba
     debug(`terminating browser with success = ${_success}`);
     this.emitProgress(ScraperProgressTypes.Terminating);
 
-    if (!_success && !!this.options.storeFailureScreenShotPath) {
+    if (!_success && !!this.options.storeFailureScreenShotPath && this.page) {
       debug(`create a snapshot before terminated in ${this.options.storeFailureScreenShotPath}`);
-      await this.page.screenshot({
-        path: this.options.storeFailureScreenShotPath,
-        fullPage: true,
-      });
+      try {
+        await this.page.screenshot({
+          path: this.options.storeFailureScreenShotPath,
+          fullPage: true,
+        });
+      } catch (error) {
+        debug('failed to save failure screenshot', error);
+      }
     }
 
     await Promise.all(this.cleanups.reverse().map(safeCleanup));
