@@ -133,12 +133,8 @@ async function fetchAccountData(page: Page, options: ScraperOptions): Promise<Sc
   return accountData;
 }
 
-async function navigateOrErrorLabel(page: Page) {
-  try {
-    await waitForNavigation(page);
-  } catch (e) {
-    await waitUntilElementFound(page, '#general-error', false, 100);
-  }
+export async function navigateOrErrorLabel(page: Page) {
+  await Promise.race([waitForNavigation(page), waitUntilElementFound(page, '#general-error', true)]);
 }
 
 function getPossibleLoginResults(): PossibleLoginResults {
@@ -150,7 +146,10 @@ function getPossibleLoginResults(): PossibleLoginResults {
     `${BASE_URL}/apollo/retail3/#/MY_ACCOUNT_HOMEPAGE`,
     `${BASE_URL}/apollo/retail3/`,
   ];
-  urls[LoginResults.InvalidPassword] = [`${BASE_URL}/apollo/core/templates/lobby/masterPage.html#/LOGIN_PAGE`];
+  urls[LoginResults.InvalidPassword] = [
+    `${BASE_URL}/apollo/core/templates/lobby/masterPage.html#/LOGIN_PAGE`,
+    `${BASE_URL}/login/#/LOGIN_PAGE`,
+  ];
   urls[LoginResults.ChangePassword] = [`${BASE_URL}/apollo/core/templates/lobby/masterPage.html#/PWD_RENEW`];
   return urls;
 }
