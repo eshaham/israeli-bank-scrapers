@@ -17,7 +17,7 @@ class TestScraper extends BaseScraper<TestCredentials> {
 
   failInitialize = false;
 
-  failLogin: 'none' | 'generic' | 'timeout' = 'none';
+  failLogin: 'none' | 'generic' | 'timeout' | 'named-timeout' = 'none';
 
   failFetch: 'none' | 'generic' | 'timeout' = 'none';
 
@@ -47,6 +47,11 @@ class TestScraper extends BaseScraper<TestCredentials> {
     }
     if (this.failLogin === 'timeout') {
       throw new TimeoutError('login timed out');
+    }
+    if (this.failLogin === 'named-timeout') {
+      const error = new Error('Navigation timeout of 30000 ms exceeded');
+      error.name = 'TimeoutError';
+      throw error;
     }
     return { success: true };
   }
@@ -159,6 +164,19 @@ describe('BaseScraper.scrape lifecycle', () => {
       errorMessage: 'fetch timed out',
     });
     expect(events).toContain('terminate:false');
+  });
+
+  test('maps a named TimeoutError (e.g. Puppeteer navigation timeout) to TIMEOUT', async () => {
+    const { scraper } = createScraperWithProgress();
+    scraper.failLogin = 'named-timeout';
+
+    const result = await scraper.scrape(credentials);
+
+    expect(result).toEqual({
+      success: false,
+      errorType: ScraperErrorTypes.Timeout,
+      errorMessage: 'Navigation timeout of 30000 ms exceeded',
+    });
   });
 
   test('keeps a successful result when terminate fails', async () => {

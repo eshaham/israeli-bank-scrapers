@@ -16,11 +16,16 @@ import {
 const SCRAPE_PROGRESS = 'SCRAPE_PROGRESS';
 const debug = getDebug('base-scraper');
 
+function isTimeoutError(error: unknown): boolean {
+  return error instanceof TimeoutError || (error instanceof Error && error.name === 'TimeoutError');
+}
+
 function createErrorResult(error: unknown): ScraperScrapingResult {
-  if (error instanceof TimeoutError) {
-    return createTimeoutError(error.message);
+  const message = error instanceof Error ? error.message : String(error);
+  if (isTimeoutError(error)) {
+    return createTimeoutError(message);
   }
-  return createGenericError(error instanceof Error ? error.message : String(error));
+  return createGenericError(message);
 }
 
 export class BaseScraper<TCredentials extends ScraperCredentials> implements Scraper<TCredentials> {
