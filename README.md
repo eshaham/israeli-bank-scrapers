@@ -93,8 +93,8 @@ The structure of the result object is as follows:
     txns: [{
       type: string, // can be either 'normal' or 'installments'
       identifier: int, // only if exists
-      date: string, // ISO date string
-      processedDate: string, // ISO date string
+      date: string, // ISO timestamp of midnight in Asia/Jerusalem, serialized in UTC
+      processedDate: string, // ISO timestamp of midnight in Asia/Jerusalem, serialized in UTC
       originalAmount: double,
       originalCurrency: string,
       chargedAmount: double,
@@ -111,6 +111,14 @@ The structure of the result object is as follows:
   errorMessage: string, // only on success=false
 }
 ```
+
+`date` and `processedDate` are ISO timestamps of midnight in `Asia/Jerusalem`, serialized in UTC. For example, a transaction dated 2026-11-10 is returned as `2026-11-09T22:00:00.000Z` (or `T21:00:00.000Z` during daylight saving time). Slicing the first 10 characters of the UTC string therefore yields the previous calendar day. To get the calendar date, format the instant in `Asia/Jerusalem`:
+
+```node
+new Date(txn.date).toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' }); // '2026-11-10'
+```
+
+On Node.js 26+, `Temporal.Instant.from(txn.date).toZonedDateTimeISO('Asia/Jerusalem').toPlainDate().toString()` returns the calendar date directly. The package still supports Node.js 22.22.2, so the `Intl`-based example above is the portable option.
 
 You can also use the `SCRAPERS` list to get scraper metadata:
 ```node
