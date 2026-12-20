@@ -225,12 +225,12 @@ async function searchByDates(page: Page, startDate: Moment) {
   await waitForNavigation(page);
 }
 
-async function getAccountNumber(page: Page) {
-  const selectedSnifAccount = await page.$eval('#ddlAccounts_m_ddl option[selected="selected"]', option => {
+export async function getAccountNumber(page: Page) {
+  const selectedSnifAccount = await page.$eval('#ddlAccounts_m_ddl option:checked', option => {
     return (option as HTMLElement).innerText;
   });
 
-  return selectedSnifAccount.replace('/', '_');
+  return selectedSnifAccount.replace('/', '_').trim();
 }
 
 async function expandTransactionsTable(page: Page) {
