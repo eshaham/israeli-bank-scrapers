@@ -65,9 +65,11 @@ type BalanceAndCreditLimit = {
   withdrawalBalance: number;
 };
 
-function convertTransactions(txns: ScrapedTransaction[], options?: ScraperOptions): Transaction[] {
+export function convertTransactions(txns: ScrapedTransaction[], options?: ScraperOptions): Transaction[] {
   return txns.map(txn => {
     const isOutbound = txn.eventActivityTypeCode === 2;
+    const eventDate = moment(txn.eventDate || txn.valueDate, DATE_FORMAT).toISOString();
+    const processedDate = moment(txn.valueDate || txn.eventDate, DATE_FORMAT).toISOString();
 
     let memo = '';
     if (txn.beneficiaryDetailsData) {
@@ -97,8 +99,8 @@ function convertTransactions(txns: ScrapedTransaction[], options?: ScraperOption
     const result: Transaction = {
       type: TransactionTypes.Normal,
       identifier: txn.referenceNumber,
-      date: moment(txn.eventDate, DATE_FORMAT).toISOString(),
-      processedDate: moment(txn.valueDate, DATE_FORMAT).toISOString(),
+      date: eventDate,
+      processedDate,
       originalAmount: isOutbound ? -txn.eventAmount : txn.eventAmount,
       originalCurrency: 'ILS',
       chargedAmount: isOutbound ? -txn.eventAmount : txn.eventAmount,
