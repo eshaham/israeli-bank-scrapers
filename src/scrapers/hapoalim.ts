@@ -213,7 +213,7 @@ export async function fetchAccountData(page: Page, baseUrl: string, options: Scr
 
   debug('fetching accounts data');
   const accountsInfo = (await fetchGetWithinPage<FetchedAccountData>(page, accountDataUrl)) || [];
-  const openAccountsInfo = accountsInfo.filter(account => account.accountClosingReasonCode === 0);
+  const openAccountsInfo = accountsInfo.filter(account => account?.accountClosingReasonCode === 0);
   debug(
     'got %d open accounts from %d total accounts, fetching txns and balance',
     openAccountsInfo.length,

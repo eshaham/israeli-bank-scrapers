@@ -13,6 +13,8 @@ function createPage() {
       if (url.includes('/ServerServices/general/accounts')) {
         return Promise.resolve([
           JSON.stringify([
+            null,
+            {},
             {
               bankNumber: '12',
               branchNumber: '345',
