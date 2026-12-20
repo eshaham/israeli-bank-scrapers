@@ -65,9 +65,15 @@ type BalanceAndCreditLimit = {
   withdrawalBalance: number;
 };
 
-function convertTransactions(txns: ScrapedTransaction[], options?: ScraperOptions): Transaction[] {
-  return txns.map(txn => {
+export function convertTransactions(txns: ScrapedTransaction[], options?: ScraperOptions): Transaction[] {
+  return txns.flatMap(txn => {
     const isOutbound = txn.eventActivityTypeCode === 2;
+    const eventMoment = moment(txn.eventDate || txn.valueDate, DATE_FORMAT);
+    if (!eventMoment.isValid()) {
+      return [];
+    }
+    const eventDate = eventMoment.toISOString();
+    const processedDate = moment(txn.valueDate || txn.eventDate, DATE_FORMAT).toISOString();
 
     let memo = '';
     if (txn.beneficiaryDetailsData) {
@@ -97,8 +103,8 @@ function convertTransactions(txns: ScrapedTransaction[], options?: ScraperOption
     const result: Transaction = {
       type: TransactionTypes.Normal,
       identifier: txn.referenceNumber,
-      date: moment(txn.eventDate, DATE_FORMAT).toISOString(),
-      processedDate: moment(txn.valueDate, DATE_FORMAT).toISOString(),
+      date: eventDate,
+      processedDate,
       originalAmount: isOutbound ? -txn.eventAmount : txn.eventAmount,
       originalCurrency: 'ILS',
       chargedAmount: isOutbound ? -txn.eventAmount : txn.eventAmount,
@@ -115,9 +121,9 @@ function convertTransactions(txns: ScrapedTransaction[], options?: ScraperOption
   });
 }
 
-async function getRestContext(page: Page) {
+export async function getRestContext(page: Page) {
   await waitUntil(() => {
-    return page.evaluate(() => !!window.bnhpApp);
+    return page.evaluate(() => !!window.bnhpApp?.restContext);
   }, 'waiting for app data load');
 
   const result = await page.evaluate(() => {
@@ -172,7 +178,7 @@ async function getExtraScrap(
   return { transactions: res };
 }
 
-async function getAccountTransactions(
+export async function getAccountTransactions(
   baseUrl: string,
   apiSiteUrl: string,
   page: Page,
@@ -186,7 +192,7 @@ async function getAccountTransactions(
   const txnsResult = await fetchPoalimXSRFWithinPage(page, txnsUrl, '/current-account/transactions');
 
   const finalResult =
-    additionalTransactionInformation && txnsResult?.transactions.length
+    additionalTransactionInformation && txnsResult?.transactions?.length
       ? await getExtraScrap(txnsResult, baseUrl, page, accountNumber)
       : txnsResult;
 
@@ -200,14 +206,14 @@ async function getAccountBalance(apiSiteUrl: string, page: Page, accountNumber: 
   return balanceAndCreditLimit?.currentBalance;
 }
 
-async function fetchAccountData(page: Page, baseUrl: string, options: ScraperOptions) {
+export async function fetchAccountData(page: Page, baseUrl: string, options: ScraperOptions) {
   const restContext = await getRestContext(page);
   const apiSiteUrl = `${baseUrl}/${restContext}`;
   const accountDataUrl = `${baseUrl}/ServerServices/general/accounts`;
 
   debug('fetching accounts data');
   const accountsInfo = (await fetchGetWithinPage<FetchedAccountData>(page, accountDataUrl)) || [];
-  const openAccountsInfo = accountsInfo.filter(account => account.accountClosingReasonCode === 0);
+  const openAccountsInfo = accountsInfo.filter(account => account?.accountClosingReasonCode === 0);
   debug(
     'got %d open accounts from %d total accounts, fetching txns and balance',
     openAccountsInfo.length,
@@ -223,28 +229,38 @@ async function fetchAccountData(page: Page, baseUrl: string, options: ScraperOpt
   const endDateStr = moment().format(DATE_FORMAT);
 
   const accounts: TransactionsAccount[] = [];
+  const errors: unknown[] = [];
 
   for (const account of openAccountsInfo) {
     debug('getting information for account %s', account.accountNumber);
     const accountNumber = `${account.bankNumber}-${account.branchNumber}-${account.accountNumber}`;
 
-    const balance = await getAccountBalance(apiSiteUrl, page, accountNumber);
-    const txns = await getAccountTransactions(
-      baseUrl,
-      apiSiteUrl,
-      page,
-      accountNumber,
-      startDateStr,
-      endDateStr,
-      additionalTransactionInformation,
-      options,
-    );
+    try {
+      const balance = await getAccountBalance(apiSiteUrl, page, accountNumber);
+      const txns = await getAccountTransactions(
+        baseUrl,
+        apiSiteUrl,
+        page,
+        accountNumber,
+        startDateStr,
+        endDateStr,
+        additionalTransactionInformation,
+        options,
+      );
 
-    accounts.push({
-      accountNumber,
-      balance,
-      txns,
-    });
+      accounts.push({
+        accountNumber,
+        balance,
+        txns,
+      });
+    } catch (error) {
+      debug('failed to fetch account %s, continuing: %s', accountNumber, error);
+      errors.push(error);
+    }
+  }
+
+  if (accounts.length === 0 && errors.length > 0) {
+    throw errors[0];
   }
 
   const accountData = {
