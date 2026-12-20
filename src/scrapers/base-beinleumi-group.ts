@@ -1,6 +1,7 @@
 import moment, { type Moment } from 'moment';
 import { type Frame, type Page } from 'puppeteer';
 import { SHEKEL_CURRENCY, SHEKEL_CURRENCY_SYMBOL } from '../constants';
+import { getDebug } from '../helpers/debug';
 import {
   clickButton,
   elementPresentOnPage,
@@ -16,6 +17,7 @@ import { BaseScraperWithBrowser, LoginResults, type PossibleLoginResults } from 
 import { type ScraperOptions } from './interface';
 
 const DATE_FORMAT = 'DD/MM/YYYY';
+const debug = getDebug('beinleumi-group');
 const NO_TRANSACTION_IN_DATE_RANGE_TEXT = 'לא נמצאו נתונים בנושא המבוקש';
 const DATE_COLUMN_CLASS_COMPLETED = 'date first';
 const DATE_COLUMN_CLASS_PENDING = 'first date';
@@ -481,7 +483,32 @@ async function fetchAccountDataBothUIs(
   return fetchAccountData(targetPage, startDate, options);
 }
 
-async function fetchAccounts(page: Page, startDate: Moment, options?: ScraperOptions): Promise<TransactionsAccount[]> {
+export async function scrapeAccounts<T>(
+  accountsIds: string[],
+  selectAccount: (accountId: string) => Promise<void>,
+  fetchAccount: (accountId: string) => Promise<T>,
+): Promise<{ accounts: T[]; errors: unknown[] }> {
+  const accounts: T[] = [];
+  const errors: unknown[] = [];
+
+  for (const accountId of accountsIds) {
+    try {
+      await selectAccount(accountId);
+      accounts.push(await fetchAccount(accountId));
+    } catch (error) {
+      debug('failed to fetch account %s, continuing: %s', accountId, error);
+      errors.push(error);
+    }
+  }
+
+  return { accounts, errors };
+}
+
+export async function fetchAccounts(
+  page: Page,
+  startDate: Moment,
+  options?: ScraperOptions,
+): Promise<TransactionsAccount[]> {
   const accountsIds = await getAccountIdsBothUIs(page);
 
   if (accountsIds.length === 0) {
@@ -490,11 +517,13 @@ async function fetchAccounts(page: Page, startDate: Moment, options?: ScraperOpt
     return [accountData];
   }
 
-  const accounts: TransactionsAccount[] = [];
-  for (const accountId of accountsIds) {
-    await selectAccountBothUIs(page, accountId);
-    const accountData = await fetchAccountDataBothUIs(page, startDate, options);
-    accounts.push(accountData);
+  const { accounts, errors } = await scrapeAccounts(
+    accountsIds,
+    accountId => selectAccountBothUIs(page, accountId),
+    () => fetchAccountDataBothUIs(page, startDate, options),
+  );
+  if (accounts.length === 0 && errors.length > 0) {
+    throw errors[0];
   }
 
   return accounts;
