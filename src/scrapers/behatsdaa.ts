@@ -141,7 +141,7 @@ class BehatsdaaScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials
       success: true,
       accounts: [
         {
-          accountNumber: res.data.memberId,
+          accountNumber: res.data.memberId ?? '',
           txns: variants.map(variant => variantToTransaction(variant, this.options)),
         },
       ],

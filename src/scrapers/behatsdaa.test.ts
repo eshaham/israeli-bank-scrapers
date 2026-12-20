@@ -101,6 +101,24 @@ describe('Behatsdaa scraper', () => {
     });
   });
 
+  it('should default a missing memberId to an empty account number', async () => {
+    const scraper = new BehatsdaaScraper({
+      ...testsConfig.options,
+      companyId: CompanyTypes.behatsdaa,
+    });
+    (scraper as any).page = {
+      evaluate: jest
+        .fn()
+        .mockResolvedValueOnce('token')
+        .mockResolvedValueOnce([JSON.stringify({ data: { variants: [] } }), 200]),
+    };
+
+    await expect(scraper.fetchData()).resolves.toEqual({
+      success: true,
+      accounts: [{ accountNumber: '', txns: [] }],
+    });
+  });
+
   it('should skip malformed variant entries without an order date', async () => {
     const scraper = new BehatsdaaScraper({
       ...testsConfig.options,
