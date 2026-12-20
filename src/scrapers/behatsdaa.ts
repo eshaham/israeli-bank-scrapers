@@ -6,6 +6,7 @@ import { sleep } from '../helpers/waiting';
 import { getRawTransaction } from '../helpers/transactions';
 import { type Transaction, TransactionStatuses, TransactionTypes } from '../transactions';
 import { BaseScraperWithBrowser, type LoginOptions, LoginResults } from './base-scraper-with-browser';
+import { ScraperErrorTypes } from './errors';
 import { type ScraperOptions, type ScraperScrapingResult } from './interface';
 
 const BASE_URL = 'https://www.behatsdaa.org.il';
@@ -73,18 +74,23 @@ class BehatsdaaScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials
       },
       possibleResults: {
         [LoginResults.Success]: [`${BASE_URL}/`],
-        [LoginResults.InvalidPassword]: ['.custom-input-error-label'],
+        [LoginResults.InvalidPassword]: [
+          async options => {
+            const page = options?.page;
+            if (!page) return false;
+            return !!(await page.$('.custom-input-error-label'));
+          },
+        ],
       },
       submitButtonSelector: async () => {
         await sleep(1000);
         debug('Trying to find submit button');
         const button = await this.page.$('xpath=//button[contains(., "התחברות")]');
-        if (button) {
-          debug('Submit button found');
-          await button.click();
-        } else {
-          debug('Submit button not found');
+        if (!button) {
+          throw new Error('Login submit button not found');
         }
+        debug('Submit button found');
+        await button.click();
       },
     };
   }
@@ -95,6 +101,7 @@ class BehatsdaaScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials
       debug('Token not found in local storage');
       return {
         success: false,
+        errorType: ScraperErrorTypes.Generic,
         errorMessage: 'TokenNotFound',
       };
     }
@@ -115,23 +122,27 @@ class BehatsdaaScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials
 
     debug('Data fetched');
 
-    if (res?.errorDescription || res?.data?.errorDescription) {
-      debug('Error fetching data', res.errorDescription || res.data?.errorDescription);
-      return { success: false, errorMessage: res.errorDescription };
+    const errorMessage = res?.errorDescription || res?.data?.errorDescription;
+    if (errorMessage) {
+      debug('Error fetching data', errorMessage);
+      return { success: false, errorType: ScraperErrorTypes.Generic, errorMessage };
     }
 
     if (!res?.data) {
       debug('No data found');
-      return { success: false, errorMessage: 'NoData' };
+      return { success: false, errorType: ScraperErrorTypes.Generic, errorMessage: 'NoData' };
     }
 
     debug('Data fetched successfully');
+    const variants = Array.isArray(res.data.variants)
+      ? res.data.variants.filter(variant => Boolean(variant?.orderDate) && moment(variant.orderDate).isValid())
+      : [];
     return {
       success: true,
       accounts: [
         {
-          accountNumber: res.data.memberId,
-          txns: res.data.variants.map(variant => variantToTransaction(variant, this.options)),
+          accountNumber: res.data.memberId ?? '',
+          txns: variants.map(variant => variantToTransaction(variant, this.options)),
         },
       ],
     };
