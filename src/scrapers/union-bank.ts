@@ -199,15 +199,15 @@ async function extractTransactionsFromTable(
   return txns;
 }
 
-async function isNoTransactionInDateRangeError(page: Page) {
+async function getAccountErrorMessage(page: Page): Promise<string | null> {
   const hasErrorInfoElement = await elementPresentOnPage(page, `.${ERROR_MESSAGE_CLASS}`);
-  if (hasErrorInfoElement) {
-    const errorText = await page.$eval(`.${ERROR_MESSAGE_CLASS}`, errorElement => {
-      return (errorElement as HTMLElement).innerText;
-    });
-    return errorText.trim() === NO_TRANSACTION_IN_DATE_RANGE_TEXT;
+  if (!hasErrorInfoElement) {
+    return null;
   }
-  return false;
+  const errorText = await page.$eval(`.${ERROR_MESSAGE_CLASS}`, errorElement => {
+    return (errorElement as HTMLElement).innerText;
+  });
+  return errorText.trim();
 }
 
 async function chooseAccount(page: Page, accountId: string) {
@@ -255,15 +255,18 @@ async function scrapeTransactionsFromTable(page: Page, options?: ScraperOptions)
   return convertTransactions(txns, options);
 }
 
-async function getAccountTransactions(page: Page, options?: ScraperOptions): Promise<Transaction[]> {
+export async function getAccountTransactions(page: Page, options?: ScraperOptions): Promise<Transaction[]> {
   await Promise.race([
     waitUntilElementFound(page, `#${COMPLETED_TRANSACTIONS_TABLE_ID}`, false),
     waitUntilElementFound(page, `.${ERROR_MESSAGE_CLASS}`, false),
   ]);
 
-  const noTransactionInRangeError = await isNoTransactionInDateRangeError(page);
-  if (noTransactionInRangeError) {
-    return [];
+  const accountError = await getAccountErrorMessage(page);
+  if (accountError !== null) {
+    if (accountError === NO_TRANSACTION_IN_DATE_RANGE_TEXT) {
+      return [];
+    }
+    throw new Error(`Error while fetching transactions: ${accountError}`);
   }
 
   await expandTransactionsTable(page);
