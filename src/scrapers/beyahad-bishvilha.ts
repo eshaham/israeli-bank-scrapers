@@ -62,11 +62,17 @@ export function parseBalance(balance: string | null): number | undefined {
   return getAmountData(balance).amount ?? undefined;
 }
 
-function convertTransactions(txns: ScrapedTransaction[], options?: ScraperOptions): Transaction[] {
+export function convertTransactions(txns: ScrapedTransaction[], options?: ScraperOptions): Transaction[] {
   debug(`convert ${txns.length} raw transactions to official Transaction structure`);
-  return txns.map(txn => {
-    const chargedAmountTuple = getAmountData(txn.chargedAmount || '');
+  return txns.flatMap(txn => {
+    if (!txn?.date) {
+      return [];
+    }
     const txnProcessedDate = moment(txn.date, DATE_FORMAT);
+    if (!txnProcessedDate.isValid()) {
+      return [];
+    }
+    const chargedAmountTuple = getAmountData(txn.chargedAmount || '');
 
     const result: Transaction = {
       type: TransactionTypes.Normal,
@@ -86,7 +92,7 @@ function convertTransactions(txns: ScrapedTransaction[], options?: ScraperOption
       result.rawTransaction = getRawTransaction(txn);
     }
 
-    return result;
+    return [result];
   });
 }
 
