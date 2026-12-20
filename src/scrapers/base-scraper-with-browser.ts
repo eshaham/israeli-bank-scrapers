@@ -330,6 +330,7 @@ class BaseScraperWithBrowser<TCredentials extends ScraperCredentials> extends Ba
         return {
           success: false,
           errorType: ScraperErrorTypes.ChangePassword,
+          errorMessage: 'Password change is required',
         };
       default:
         throw new Error(`unexpected login result "${loginResult}"`);

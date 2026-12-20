@@ -1,6 +1,6 @@
 import { CompanyTypes, ScraperProgressTypes } from '../definitions';
 import { type ScraperCredentials, type ScraperLoginResult } from './interface';
-import { BaseScraperWithBrowser } from './base-scraper-with-browser';
+import { BaseScraperWithBrowser, LoginResults } from './base-scraper-with-browser';
 import { ScraperErrorTypes } from './errors';
 
 type TestCredentials = Extract<ScraperCredentials, { userCode: string }>;
@@ -162,6 +162,19 @@ describe('BaseScraperWithBrowser progress events', () => {
       success: false,
       errorType: ScraperErrorTypes.General,
       errorMessage: 'Missing credentials or browser page',
+    });
+  });
+
+  test('includes an errorMessage when a password change is required', () => {
+    const scraper = new PlainScraper({
+      companyId: CompanyTypes.hapoalim,
+      startDate: new Date('2026-01-01T00:00:00Z'),
+    });
+
+    expect((scraper as any).handleLoginResult(LoginResults.ChangePassword)).toEqual({
+      success: false,
+      errorType: ScraperErrorTypes.ChangePassword,
+      errorMessage: 'Password change is required',
     });
   });
 });
