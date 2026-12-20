@@ -29,6 +29,12 @@ class ProgressScraper extends BaseScraperWithBrowser<TestCredentials> {
   }
 }
 
+class PlainScraper extends BaseScraperWithBrowser<TestCredentials> {
+  protected fetchData() {
+    return Promise.resolve({ success: true as const, accounts: [] });
+  }
+}
+
 const credentials: TestCredentials = { userCode: 'user', password: 'password' };
 
 function createScraper(
@@ -144,5 +150,18 @@ describe('BaseScraperWithBrowser progress events', () => {
     await scraper.initialize();
 
     expect(page.setDefaultTimeout).toHaveBeenCalledWith(0);
+  });
+
+  test('includes an errorMessage when credentials are missing', async () => {
+    const scraper = new PlainScraper({
+      companyId: CompanyTypes.hapoalim,
+      startDate: new Date('2026-01-01T00:00:00Z'),
+    });
+
+    await expect(scraper.login(undefined as any)).resolves.toEqual({
+      success: false,
+      errorType: ScraperErrorTypes.General,
+      errorMessage: 'Missing credentials or browser page',
+    });
   });
 });

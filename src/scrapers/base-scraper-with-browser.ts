@@ -71,6 +71,7 @@ function createGeneralError(): ScraperScrapingResult {
   return {
     success: false,
     errorType: ScraperErrorTypes.General,
+    errorMessage: 'Missing credentials or browser page',
   };
 }
 
