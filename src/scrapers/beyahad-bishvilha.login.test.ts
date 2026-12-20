@@ -1,6 +1,6 @@
 import { CompanyTypes } from '../definitions';
 import { LoginResults } from './base-scraper-with-browser';
-import BeyahadBishvilhaScraper, { parseBalance } from './beyahad-bishvilha';
+import BeyahadBishvilhaScraper, { parseAccountNumber, parseBalance } from './beyahad-bishvilha';
 
 function createScraper() {
   return new BeyahadBishvilhaScraper({
@@ -8,6 +8,17 @@ function createScraper() {
     startDate: new Date('2026-01-01T00:00:00Z'),
   });
 }
+
+describe('Beyahad Bishvilha account number parsing', () => {
+  test('returns an empty string when the account number element is missing', () => {
+    expect(parseAccountNumber(null)).toBe('');
+    expect(parseAccountNumber('  ')).toBe('');
+  });
+
+  test('trims a displayed account number', () => {
+    expect(parseAccountNumber(' 1234 ')).toBe('1234');
+  });
+});
 
 describe('Beyahad Bishvilha balance parsing', () => {
   test('returns undefined when the balance element is missing', () => {

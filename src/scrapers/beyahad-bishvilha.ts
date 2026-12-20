@@ -90,6 +90,10 @@ function convertTransactions(txns: ScrapedTransaction[], options?: ScraperOption
   });
 }
 
+export function parseAccountNumber(accountNumber: string | null): string {
+  return accountNumber?.trim() || '';
+}
+
 async function fetchTransactions(page: Page, options: ScraperOptions) {
   await page.goto(CARD_URL);
   await waitUntilElementFound(page, '.react-loading.hide', false);
@@ -97,9 +101,10 @@ async function fetchTransactions(page: Page, options: ScraperOptions) {
   const startDate = options.startDate || defaultStartMoment.toDate();
   const startMoment = moment.max(defaultStartMoment, moment(startDate));
 
-  const accountNumber = await pageEval(page, '.wallet-details div:nth-of-type(2)', null, element => {
+  const rawAccountNumber = await pageEval(page, '.wallet-details div:nth-of-type(2)', null, element => {
     return (element as any).innerText.replace('מספר כרטיס ', '');
   });
+  const accountNumber = parseAccountNumber(rawAccountNumber);
 
   const balance = await pageEval(page, '.wallet-details div:nth-of-type(4) > span:nth-of-type(2)', null, element => {
     return (element as any).innerText;
