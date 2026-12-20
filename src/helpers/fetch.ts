@@ -56,10 +56,13 @@ export async function fetchGraphql<TResult>(
   extraHeaders: Record<string, any> = {},
 ): Promise<TResult> {
   const result = await fetchPost(url, { operationName: null, query, variables }, extraHeaders);
+  if (!result) {
+    throw new Error(`GraphQL request to ${url} returned no response`);
+  }
   if (result.errors?.length) {
     throw new Error(result.errors[0].message);
   }
-  return result.data as Promise<TResult>;
+  return result.data as TResult;
 }
 
 export async function fetchGetWithinPage<TResult>(
