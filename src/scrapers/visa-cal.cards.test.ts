@@ -43,6 +43,14 @@ describe('Visa Cal getCards', () => {
     await expect(scraper.getCards()).resolves.toEqual([]);
   });
 
+  test('skips null entries in the cards array', async () => {
+    const scraper = createScraperWithInitData({
+      result: { cards: [null, { cardUniqueId: 'card-1', last4Digits: '1234' }] },
+    });
+
+    await expect(scraper.getCards()).resolves.toEqual([{ cardUniqueId: 'card-1', last4Digits: '1234' }]);
+  });
+
   test('throws a clear error when init data has no cards array', async () => {
     const scraper = createScraperWithInitData({ result: {} });
 
