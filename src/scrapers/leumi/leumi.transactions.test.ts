@@ -1,5 +1,22 @@
 import { TransactionStatuses } from '../../transactions';
-import { extractTransactionsFromPage, normalizeAccountIds } from './leumi';
+import { extractTransactionsFromPage, normalizeAccountIds, scrapeAccounts } from './leumi';
+
+describe('Leumi scrapeAccounts isolation', () => {
+  test('returns healthy accounts when one account fails', async () => {
+    const fetchAccount = jest.fn((accountId: string) =>
+      accountId === 'bad' ? Promise.reject(new Error('boom')) : Promise.resolve({ accountNumber: accountId }),
+    );
+
+    const result = await scrapeAccounts(
+      ['123456', 'bad', '789012'],
+      jest.fn().mockResolvedValue(undefined),
+      fetchAccount,
+    );
+
+    expect(result.accounts).toEqual([{ accountNumber: '123456' }, { accountNumber: '789012' }]);
+    expect(result.errors).toHaveLength(1);
+  });
+});
 
 describe('Leumi normalizeAccountIds', () => {
   test('trims values and drops null and whitespace-only entries', () => {

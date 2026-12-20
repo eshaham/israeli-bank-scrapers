@@ -277,13 +277,32 @@ export function normalizeAccountIds(ids: (string | null | undefined)[]): string[
   return ids.map(id => id?.trim() ?? '').filter(Boolean);
 }
 
+export async function scrapeAccounts<T>(
+  accountsIds: string[],
+  selectAccount: (accountId: string) => Promise<void>,
+  fetchAccount: (accountId: string) => Promise<T>,
+): Promise<{ accounts: T[]; errors: unknown[] }> {
+  const accounts: T[] = [];
+  const errors: unknown[] = [];
+
+  for (const accountId of accountsIds) {
+    try {
+      await selectAccount(accountId);
+      accounts.push(await fetchAccount(accountId));
+    } catch (error) {
+      debug('failed to fetch account %s, continuing: %s', accountId, error);
+      errors.push(error);
+    }
+  }
+
+  return { accounts, errors };
+}
+
 async function fetchTransactions(
   page: Page,
   startDate: Moment,
   options: ScraperOptions,
 ): Promise<TransactionsAccount[]> {
-  const accounts: TransactionsAccount[] = [];
-
   // DEVELOPER NOTICE the account number received from the server is being altered at
   // runtime for some accounts after 1-2 seconds so we need to hang the process for a short while.
   await hangProcess(4000);
@@ -299,14 +318,20 @@ async function fetchTransactions(
     throw new Error('Failed to extract or parse the account number');
   }
 
-  for (const accountId of accountsIds) {
-    if (accountsIds.length > 1) {
-      // get list of accounts and check accountId
-      await clickByXPath(page, 'xpath///*[contains(@class, "number") and contains(@class, "combo-inner")]');
-      await clickByXPath(page, `xpath///span[contains(text(), '${accountId}')]`);
-    }
+  const { accounts, errors } = await scrapeAccounts(
+    accountsIds,
+    async accountId => {
+      if (accountsIds.length > 1) {
+        // get list of accounts and check accountId
+        await clickByXPath(page, 'xpath///*[contains(@class, "number") and contains(@class, "combo-inner")]');
+        await clickByXPath(page, `xpath///span[contains(text(), '${accountId}')]`);
+      }
+    },
+    accountId => fetchTransactionsForAccount(page, startDate, removeSpecialCharacters(accountId), options),
+  );
 
-    accounts.push(await fetchTransactionsForAccount(page, startDate, removeSpecialCharacters(accountId), options));
+  if (accounts.length === 0 && errors.length > 0) {
+    throw errors[0];
   }
 
   return accounts;
