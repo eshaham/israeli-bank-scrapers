@@ -70,7 +70,7 @@ import { CompanyTypes, createScraper } from 'israeli-bank-scrapers';
       });
     }
     else {
-      throw new Error(scrapeResult.errorType);
+      throw new Error(`${scrapeResult.errorType}: ${scrapeResult.errorMessage}`);
     }
   } catch(e) {
     console.error(`scraping failed for the following reason: ${e.message}`);
