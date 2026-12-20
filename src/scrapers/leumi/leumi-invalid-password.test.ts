@@ -19,12 +19,15 @@ function getInvalidPasswordPredicate() {
 }
 
 describe('parseLeumiBalance', () => {
-  test.each<[string | undefined, number | undefined]>([
+  test.each<[string | number | null | undefined, number | undefined]>([
     [undefined, undefined],
+    [null, undefined],
     ['', undefined],
     ['1,234.56', 1234.56],
     ['-2,000.50', -2000.5],
     ['₪3,000.25', 3000.25],
+    [0, 0],
+    [1234.56, 1234.56],
   ])('parses %j as %s', (value, expected) => {
     expect(parseLeumiBalance(value)).toBe(expected);
   });

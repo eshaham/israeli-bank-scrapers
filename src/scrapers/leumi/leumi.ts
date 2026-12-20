@@ -105,9 +105,12 @@ function createLoginFields(credentials: ScraperSpecificCredentials) {
   ];
 }
 
-export function parseLeumiBalance(balanceDisplay?: string): number | undefined {
-  if (!balanceDisplay) {
+export function parseLeumiBalance(balanceDisplay?: string | number | null): number | undefined {
+  if (balanceDisplay === undefined || balanceDisplay === null || balanceDisplay === '') {
     return undefined;
+  }
+  if (typeof balanceDisplay === 'number') {
+    return Number.isFinite(balanceDisplay) ? balanceDisplay : undefined;
   }
   return parseForeignAmount(balanceDisplay);
 }
