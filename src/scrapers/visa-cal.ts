@@ -206,7 +206,8 @@ function authModuleOrUndefined(result: any): AuthModule | undefined {
 function isPending(
   transaction: ScrapedTransaction | ScrapedPendingTransaction,
 ): transaction is ScrapedPendingTransaction {
-  return (transaction as ScrapedTransaction).debCrdDate === undefined; // an arbitrary field that only appears in a completed transaction
+  // `debCrdDate` only exists on completed transactions; treat missing/null/empty as pending
+  return !(transaction as ScrapedTransaction).debCrdDate;
 }
 
 function isCardTransactionDetails(
@@ -351,25 +352,26 @@ function createLoginFields(credentials: ScraperSpecificCredentials) {
   ];
 }
 
-function convertParsedDataToTransactions(
+export function convertParsedDataToTransactions(
   data: CardTransactionDetails[],
   pendingData?: CardPendingTransactionDetails | null,
   options?: ScraperOptions,
 ): Transaction[] {
-  const pendingTransactions = pendingData?.result
-    ? pendingData.result.cardsList.flatMap(card => card.authDetalisList)
-    : [];
+  const pendingTransactions = pendingData?.result?.cardsList?.flatMap(card => card?.authDetalisList ?? []) ?? [];
 
-  const bankAccounts = data.flatMap(monthData => monthData.result.bankAccounts);
-  const regularDebitDays = bankAccounts.flatMap(accounts => accounts.debitDates);
-  const immediateDebitDays = bankAccounts.flatMap(accounts => accounts.immidiateDebits.debitDays);
+  const bankAccounts = data.flatMap(monthData => monthData?.result?.bankAccounts ?? []);
+  const regularDebitDays = bankAccounts.flatMap(accounts => accounts?.debitDates ?? []);
+  const immediateDebitDays = bankAccounts.flatMap(accounts => accounts?.immidiateDebits?.debitDays ?? []);
   const completedTransactions = [...regularDebitDays, ...immediateDebitDays].flatMap(
-    debitDate => debitDate.transactions,
+    debitDate => debitDate?.transactions ?? [],
   );
 
   const all: (ScrapedTransaction | ScrapedPendingTransaction)[] = [...pendingTransactions, ...completedTransactions];
+  const validTransactions = all.filter(
+    transaction => Boolean(transaction?.trnPurchaseDate) && moment(transaction.trnPurchaseDate).isValid(),
+  );
 
-  return all.map(transaction => {
+  return validTransactions.map(transaction => {
     const numOfPayments = isPending(transaction) ? transaction.numberOfPayments : transaction.numOfPayments;
     const installments = numOfPayments
       ? {
@@ -396,7 +398,7 @@ function convertParsedDataToTransactions(
       chargedAmount,
       chargedCurrency: !isPending(transaction) ? transaction.debCrdCurrencySymbol : undefined,
       description: transaction.merchantName,
-      memo: transaction.transTypeCommentDetails.toString(),
+      memo: transaction.transTypeCommentDetails?.toString() ?? '',
       category: transaction.branchCodeDesc,
     };
 
