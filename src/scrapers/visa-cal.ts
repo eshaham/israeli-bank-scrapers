@@ -660,9 +660,19 @@ class VisaCalScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> 
 
     const futureMonthsToScrape = this.options.futureMonthsToScrape ?? 1;
 
-    const accounts = await Promise.all(
+    const settled = await Promise.allSettled(
       cards.map(card => this.fetchCardData(card, startMoment, startDate, futureMonthsToScrape, Authorization, xSiteId)),
     );
+    const accounts = settled
+      .filter((entry): entry is PromiseFulfilledResult<TransactionsAccount> => entry.status === 'fulfilled')
+      .map(entry => entry.value);
+    const failures = settled.filter((entry): entry is PromiseRejectedResult => entry.status === 'rejected');
+    if (accounts.length === 0 && failures.length > 0) {
+      throw failures[0].reason;
+    }
+    failures.forEach(failure => {
+      debug('failed to fetch card data, continuing with other cards: %s', failure.reason);
+    });
 
     debug('return the scraped accounts');
 
