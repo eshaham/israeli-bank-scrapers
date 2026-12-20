@@ -226,7 +226,7 @@ async function searchByDates(page: Page, startDate: Moment) {
 }
 
 export async function getAccountNumber(page: Page) {
-  const selectedSnifAccount = await page.$eval('#ddlAccounts_m_ddl option[selected="selected"]', option => {
+  const selectedSnifAccount = await page.$eval('#ddlAccounts_m_ddl option:checked', option => {
     return (option as HTMLElement).innerText;
   });
 

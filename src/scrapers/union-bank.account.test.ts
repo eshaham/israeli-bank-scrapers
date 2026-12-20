@@ -7,7 +7,7 @@ describe('Union Bank account number parsing', () => {
     };
 
     await expect(getAccountNumber(page as any)).resolves.toBe('123_456');
-    expect(page.$eval).toHaveBeenCalledWith('#ddlAccounts_m_ddl option[selected="selected"]', expect.any(Function));
+    expect(page.$eval).toHaveBeenCalledWith('#ddlAccounts_m_ddl option:checked', expect.any(Function));
   });
 
   test('keeps an account number without a separator unchanged', async () => {
