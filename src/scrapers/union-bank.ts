@@ -158,9 +158,9 @@ function handleTransactionRow(
   }
 }
 
-async function getTransactionsTableHeaders(page: Page, tableTypeId: string) {
-  const headersMap: Record<string, any> = [];
-  const headersObjs = await pageEvalAll(page, `#WorkSpaceBox #${tableTypeId} tr[class='header'] th`, null, ths => {
+export async function getTransactionsTableHeaders(page: Page, tableTypeId: string) {
+  const headersMap: Record<string, any> = {};
+  const headersObjs = await pageEvalAll(page, `#WorkSpaceBox #${tableTypeId} tr[class='header'] th`, [], ths => {
     return ths.map((th, index) => ({
       text: (th as HTMLElement).innerText.trim(),
       index,

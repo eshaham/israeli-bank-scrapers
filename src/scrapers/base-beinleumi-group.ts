@@ -156,12 +156,12 @@ function extractTransactionDetails(
   return item;
 }
 
-async function getTransactionsColsTypeClasses(
+export async function getTransactionsColsTypeClasses(
   page: Page | Frame,
   tableLocator: string,
 ): Promise<TransactionsColsTypes> {
   const result: TransactionsColsTypes = {};
-  const typeClassesObjs = await pageEvalAll(page, `${tableLocator} tbody tr:first-of-type td`, null, tds => {
+  const typeClassesObjs = await pageEvalAll(page, `${tableLocator} tbody tr:first-of-type td`, [], tds => {
     return tds.map((td, index) => ({
       colClass: td.getAttribute('class'),
       index,
