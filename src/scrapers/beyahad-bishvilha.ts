@@ -55,11 +55,24 @@ function getAmountData(amountStr: string) {
   };
 }
 
-function convertTransactions(txns: ScrapedTransaction[], options?: ScraperOptions): Transaction[] {
+export function parseBalance(balance: string | null): number | undefined {
+  if (!balance) {
+    return undefined;
+  }
+  return getAmountData(balance).amount ?? undefined;
+}
+
+export function convertTransactions(txns: ScrapedTransaction[], options?: ScraperOptions): Transaction[] {
   debug(`convert ${txns.length} raw transactions to official Transaction structure`);
-  return txns.map(txn => {
-    const chargedAmountTuple = getAmountData(txn.chargedAmount || '');
+  return txns.flatMap(txn => {
+    if (!txn?.date) {
+      return [];
+    }
     const txnProcessedDate = moment(txn.date, DATE_FORMAT);
+    if (!txnProcessedDate.isValid()) {
+      return [];
+    }
+    const chargedAmountTuple = getAmountData(txn.chargedAmount || '');
 
     const result: Transaction = {
       type: TransactionTypes.Normal,
@@ -79,8 +92,12 @@ function convertTransactions(txns: ScrapedTransaction[], options?: ScraperOption
       result.rawTransaction = getRawTransaction(txn);
     }
 
-    return result;
+    return [result];
   });
+}
+
+export function parseAccountNumber(accountNumber: string | null): string {
+  return accountNumber?.trim() || '';
 }
 
 async function fetchTransactions(page: Page, options: ScraperOptions) {
@@ -90,9 +107,10 @@ async function fetchTransactions(page: Page, options: ScraperOptions) {
   const startDate = options.startDate || defaultStartMoment.toDate();
   const startMoment = moment.max(defaultStartMoment, moment(startDate));
 
-  const accountNumber = await pageEval(page, '.wallet-details div:nth-of-type(2)', null, element => {
+  const rawAccountNumber = await pageEval(page, '.wallet-details div:nth-of-type(2)', null, element => {
     return (element as any).innerText.replace('מספר כרטיס ', '');
   });
+  const accountNumber = parseAccountNumber(rawAccountNumber);
 
   const balance = await pageEval(page, '.wallet-details div:nth-of-type(4) > span:nth-of-type(2)', null, element => {
     return (element as any).innerText;
@@ -138,7 +156,7 @@ async function fetchTransactions(page: Page, options: ScraperOptions) {
 
   return {
     accountNumber,
-    balance: getAmountData(balance).amount,
+    balance: parseBalance(balance),
     txns,
   };
 }
@@ -147,7 +165,13 @@ function getPossibleLoginResults(): PossibleLoginResults {
   const urls: PossibleLoginResults = {};
   urls[LoginResults.Success] = [SUCCESS_URL];
   urls[LoginResults.ChangePassword] = []; // TODO
-  urls[LoginResults.InvalidPassword] = []; // TODO
+  urls[LoginResults.InvalidPassword] = [
+    async options => {
+      const page = options?.page;
+      if (!page) return false;
+      return !!(await page.$('.custom-input-error-label'));
+    },
+  ];
   urls[LoginResults.UnknownError] = []; // TODO
   return urls;
 }
@@ -174,10 +198,11 @@ class BeyahadBishvilhaScraper extends BaseScraperWithBrowser<ScraperSpecificCred
       loginUrl: LOGIN_URL,
       fields: createLoginFields(credentials),
       submitButtonSelector: async () => {
-        const button = await this.page.$('xpath//button[contains(., "התחבר")]');
-        if (button) {
-          await button.click();
+        const button = await this.page.$('xpath=//button[contains(., "התחבר")]');
+        if (!button) {
+          throw new Error('Login submit button not found');
         }
+        await button.click();
       },
       possibleResults: getPossibleLoginResults(),
     };
