@@ -1,6 +1,18 @@
 import { parseCardListBalances } from './base-isracard-amex';
 
 describe('parseCardListBalances', () => {
+  const originalDateNow = Date.now;
+
+  beforeAll(() => {
+    // Isracard's card-list page shows billing dates without a year (DD.MM); freeze the
+    // clock so assertions on the derived year stay deterministic.
+    Date.now = jest.fn(() => new Date('2026-12-20T00:00:00Z').getTime());
+  });
+
+  afterAll(() => {
+    Date.now = originalDateNow;
+  });
+
   test('parses card balance, balance date, and credit frame from the card-list page', () => {
     const balances = parseCardListBalances(`
       עבור כרטיס שמסתיים ב7392
