@@ -66,9 +66,13 @@ type BalanceAndCreditLimit = {
 };
 
 export function convertTransactions(txns: ScrapedTransaction[], options?: ScraperOptions): Transaction[] {
-  return txns.map(txn => {
+  return txns.flatMap(txn => {
     const isOutbound = txn.eventActivityTypeCode === 2;
-    const eventDate = moment(txn.eventDate || txn.valueDate, DATE_FORMAT).toISOString();
+    const eventMoment = moment(txn.eventDate || txn.valueDate, DATE_FORMAT);
+    if (!eventMoment.isValid()) {
+      return [];
+    }
+    const eventDate = eventMoment.toISOString();
     const processedDate = moment(txn.valueDate || txn.eventDate, DATE_FORMAT).toISOString();
 
     let memo = '';

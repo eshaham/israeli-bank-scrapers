@@ -19,6 +19,9 @@ describe('Hapoalim convertTransactions', () => {
     const [withoutEventDate] = convertTransactions([{ ...base, eventDate: undefined, valueDate: '20260102' }]);
     expect(withoutEventDate.date).toMatch(ISO_DATE_REGEX);
     expect(withoutEventDate.date).toBe(withoutEventDate.processedDate);
+
+    const withNoDates = convertTransactions([{ ...base, eventDate: undefined, valueDate: undefined }]);
+    expect(withNoDates).toEqual([]);
   });
 });
 
