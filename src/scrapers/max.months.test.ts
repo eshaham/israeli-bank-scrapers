@@ -44,4 +44,20 @@ describe('Max fetchTransactionsForMonth', () => {
 
     await expect(fetchTransactionsForMonth(page as any, moment('2026-01-15'))).resolves.toEqual({});
   });
+
+  test('skips transactions missing shortCardNumber instead of creating an undefined account', async () => {
+    const page = {
+      evaluate: jest.fn().mockResolvedValue([
+        JSON.stringify({
+          result: {
+            transactions: [{ planName: 'רגילה', purchaseDate: '2026-01-01T00:00:00Z', shortCardNumber: undefined }],
+          },
+        }),
+        200,
+      ]),
+      url: jest.fn().mockReturnValue('https://onlinelcapi.max.co.il/test'),
+    };
+
+    await expect(fetchTransactionsForMonth(page as any, moment('2026-01-15'))).resolves.toEqual({});
+  });
 });
