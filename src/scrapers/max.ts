@@ -172,8 +172,8 @@ async function loadCategories(page: Page) {
   }
 }
 
-function getTransactionType(planName: string, planTypeId: number) {
-  const cleanedUpTxnTypeStr = planName.replace('\t', ' ').trim() as MaxPlanName;
+export function getTransactionType(planName: string, planTypeId: number) {
+  const cleanedUpTxnTypeStr = planName.replace(/\s+/g, ' ').trim() as MaxPlanName;
   switch (cleanedUpTxnTypeStr) {
     case MaxPlanName.ImmediateCharge:
     case MaxPlanName.Normal:
