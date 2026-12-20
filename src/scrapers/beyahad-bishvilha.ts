@@ -55,6 +55,13 @@ function getAmountData(amountStr: string) {
   };
 }
 
+export function parseBalance(balance: string | null): number | undefined {
+  if (!balance) {
+    return undefined;
+  }
+  return getAmountData(balance).amount ?? undefined;
+}
+
 function convertTransactions(txns: ScrapedTransaction[], options?: ScraperOptions): Transaction[] {
   debug(`convert ${txns.length} raw transactions to official Transaction structure`);
   return txns.map(txn => {
@@ -138,7 +145,7 @@ async function fetchTransactions(page: Page, options: ScraperOptions) {
 
   return {
     accountNumber,
-    balance: getAmountData(balance).amount,
+    balance: parseBalance(balance),
     txns,
   };
 }

@@ -1,6 +1,6 @@
 import { CompanyTypes } from '../definitions';
 import { LoginResults } from './base-scraper-with-browser';
-import BeyahadBishvilhaScraper from './beyahad-bishvilha';
+import BeyahadBishvilhaScraper, { parseBalance } from './beyahad-bishvilha';
 
 function createScraper() {
   return new BeyahadBishvilhaScraper({
@@ -8,6 +8,16 @@ function createScraper() {
     startDate: new Date('2026-01-01T00:00:00Z'),
   });
 }
+
+describe('Beyahad Bishvilha balance parsing', () => {
+  test('returns undefined when the balance element is missing', () => {
+    expect(parseBalance(null)).toBeUndefined();
+  });
+
+  test('parses a displayed balance', () => {
+    expect(parseBalance('₪ 123')).toBe(123);
+  });
+});
 
 describe('Beyahad Bishvilha login', () => {
   test('clicks the submit button using a valid Puppeteer xpath selector', async () => {
