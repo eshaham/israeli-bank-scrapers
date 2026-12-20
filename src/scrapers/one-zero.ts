@@ -237,7 +237,10 @@ export default class OneZeroScraper extends BaseScraper<ScraperSpecificCredentia
 
     while (!movements.length || new Date(movements[0].movementTimestamp) >= startDate) {
       debug(`Fetching transactions for account ${portfolio.portfolioNum}...`);
-      const result: { movements?: { movements?: Movement[]; pagination?: QueryPagination } } = await fetchGraphql(
+      type MovementResponse = { movements?: { movements?: Array<Movement | null>; pagination?: QueryPagination } };
+      const result: MovementResponse = await fetchGraphql<{
+        movements?: { movements?: Array<Movement | null>; pagination?: QueryPagination };
+      }>(
         GRAPHQL_API_URL,
         GET_MOVEMENTS,
         {
@@ -252,7 +255,9 @@ export default class OneZeroScraper extends BaseScraper<ScraperSpecificCredentia
         { authorization: `Bearer ${this.accessToken}` },
       );
 
-      const newMovements: Movement[] = result?.movements?.movements ?? [];
+      const newMovements: Movement[] = (result?.movements?.movements ?? []).filter((entry): entry is Movement =>
+        Boolean(entry),
+      );
       const pagination: QueryPagination | undefined = result?.movements?.pagination;
       const nextCursor: string | null = pagination?.cursor ?? null;
       if (!newMovements.length || (movements.length > 0 && nextCursor === cursor)) {

@@ -105,6 +105,20 @@ describe('OneZero movement pagination', () => {
     expect(account.balance).toBe(90);
   });
 
+  test('skips null movement entries in partial responses', async () => {
+    mockFetchGraphql.mockResolvedValue({
+      movements: {
+        movements: [null, movement('only-one', '2026-02-01T00:00:00Z', '100')],
+        pagination: { hasMore: false, cursor: null },
+      },
+    });
+
+    const account = await (createScraper() as any).fetchPortfolioMovements(portfolio, new Date('2026-01-01T00:00:00Z'));
+
+    expect(account.txns).toHaveLength(1);
+    expect(account.txns[0].identifier).toBe('only-one');
+  });
+
   test('stops cleanly when the server returns a response without movement data', async () => {
     mockFetchGraphql.mockResolvedValue({});
 
