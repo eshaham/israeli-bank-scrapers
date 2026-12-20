@@ -1,5 +1,6 @@
 import moment from 'moment';
 import { type Page } from 'puppeteer';
+import { getDebug } from '../helpers/debug';
 import { waitUntilElementFound } from '../helpers/elements-interactions';
 import { fetchGetWithinPage } from '../helpers/fetch';
 import { waitForNavigation } from '../helpers/navigation';
@@ -11,6 +12,7 @@ import { type ScraperOptions, type ScraperScrapingResult } from './interface';
 
 const BASE_URL = 'https://start.telebank.co.il';
 const DATE_FORMAT = 'YYYYMMDD';
+const debug = getDebug('discount');
 
 interface ScrapedTransaction {
   OperationNumber: number;
@@ -46,7 +48,7 @@ interface ScrapedTransactionData {
   };
 }
 
-function convertTransactions(
+export function convertTransactions(
   txns: ScrapedTransaction[],
   txnStatus: TransactionStatuses,
   options?: ScraperOptions,
@@ -54,12 +56,22 @@ function convertTransactions(
   if (!txns) {
     return [];
   }
-  return txns.map(txn => {
+  return txns.flatMap(txn => {
+    if (!txn?.OperationDate) {
+      return [];
+    }
+    const dateMoment = moment(txn.OperationDate, DATE_FORMAT);
+    if (!dateMoment.isValid()) {
+      return [];
+    }
+    const valueDateMoment = txn.ValueDate ? moment(txn.ValueDate, DATE_FORMAT) : undefined;
+    const date = dateMoment.toISOString();
+    const processedDate = valueDateMoment?.isValid() ? valueDateMoment.toISOString() : date;
     const result: Transaction = {
       type: TransactionTypes.Normal,
       identifier: txn.OperationNumber,
-      date: moment(txn.OperationDate, DATE_FORMAT).toISOString(),
-      processedDate: moment(txn.ValueDate, DATE_FORMAT).toISOString(),
+      date,
+      processedDate,
       originalAmount: txn.OperationAmount,
       originalCurrency: 'ILS',
       chargedAmount: txn.OperationAmount,
@@ -71,11 +83,11 @@ function convertTransactions(
       result.rawTransaction = getRawTransaction(txn);
     }
 
-    return result;
+    return [result];
   });
 }
 
-async function fetchAccountData(page: Page, options: ScraperOptions): Promise<ScraperScrapingResult> {
+export async function fetchAccountData(page: Page, options: ScraperOptions): Promise<ScraperScrapingResult> {
   const apiSiteUrl = `${BASE_URL}/Titan/gatewayAPI`;
 
   const accountDataUrl = `${apiSiteUrl}/userAccountsData`;
@@ -95,34 +107,46 @@ async function fetchAccountData(page: Page, options: ScraperOptions): Promise<Sc
 
   const startDateStr = startMoment.format(DATE_FORMAT);
 
-  const accounts: string[] = accountInfo.UserAccountsData.UserAccounts.map(acc => acc.NewAccountInfo.AccountID);
+  const accounts: string[] = accountInfo.UserAccountsData.UserAccounts.filter(
+    acc => !!acc?.NewAccountInfo?.AccountID,
+  ).map(acc => acc.NewAccountInfo.AccountID);
   const accountsData: Array<{ accountNumber: string; balance: number; txns: Transaction[] }> = [];
+  const errors: unknown[] = [];
 
   for (const accountNumber of accounts) {
-    const txnsUrl = `${apiSiteUrl}/lastTransactions/${accountNumber}/Date?IsCategoryDescCode=True&IsTransactionDetails=True&IsEventNames=True&IsFutureTransactionFlag=True&FromDate=${startDateStr}`;
-    const txnsResult = await fetchGetWithinPage<ScrapedTransactionData>(page, txnsUrl);
-    if (!txnsResult || txnsResult.Error || !txnsResult.CurrentAccountLastTransactions) {
-      return {
-        success: false,
-        errorType: ScraperErrorTypes.Generic,
-        errorMessage: txnsResult && txnsResult.Error ? txnsResult.Error.MsgText : 'unknown error',
-      };
+    try {
+      const txnsUrl = `${apiSiteUrl}/lastTransactions/${accountNumber}/Date?IsCategoryDescCode=True&IsTransactionDetails=True&IsEventNames=True&IsFutureTransactionFlag=True&FromDate=${startDateStr}`;
+      const txnsResult = await fetchGetWithinPage<ScrapedTransactionData>(page, txnsUrl);
+      if (!txnsResult || txnsResult.Error || !txnsResult.CurrentAccountLastTransactions) {
+        throw new Error(
+          txnsResult && txnsResult.Error
+            ? txnsResult.Error.MsgText
+            : `failed to get transactions for account ${accountNumber}`,
+        );
+      }
+
+      const accountCompletedTxns = convertTransactions(
+        txnsResult.CurrentAccountLastTransactions.OperationEntry,
+        TransactionStatuses.Completed,
+        options,
+      );
+      const rawFutureTxns =
+        txnsResult.CurrentAccountLastTransactions.FutureTransactionsBlock?.FutureTransactionEntry ?? [];
+      const accountPendingTxns = convertTransactions(rawFutureTxns, TransactionStatuses.Pending, options);
+
+      accountsData.push({
+        accountNumber,
+        balance: txnsResult.CurrentAccountLastTransactions.CurrentAccountInfo.AccountBalance,
+        txns: [...accountCompletedTxns, ...accountPendingTxns],
+      });
+    } catch (error) {
+      debug('failed to fetch account %s, continuing: %s', accountNumber, error);
+      errors.push(error);
     }
+  }
 
-    const accountCompletedTxns = convertTransactions(
-      txnsResult.CurrentAccountLastTransactions.OperationEntry,
-      TransactionStatuses.Completed,
-      options,
-    );
-    const rawFutureTxns =
-      txnsResult.CurrentAccountLastTransactions.FutureTransactionsBlock?.FutureTransactionEntry ?? [];
-    const accountPendingTxns = convertTransactions(rawFutureTxns, TransactionStatuses.Pending, options);
-
-    accountsData.push({
-      accountNumber,
-      balance: txnsResult.CurrentAccountLastTransactions.CurrentAccountInfo.AccountBalance,
-      txns: [...accountCompletedTxns, ...accountPendingTxns],
-    });
+  if (accountsData.length === 0 && errors.length > 0) {
+    throw errors[0];
   }
 
   const accountData = {
