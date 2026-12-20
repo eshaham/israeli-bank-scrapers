@@ -134,7 +134,9 @@ class BehatsdaaScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials
     }
 
     debug('Data fetched successfully');
-    const variants = Array.isArray(res.data.variants) ? res.data.variants : [];
+    const variants = Array.isArray(res.data.variants)
+      ? res.data.variants.filter(variant => Boolean(variant?.orderDate) && moment(variant.orderDate).isValid())
+      : [];
     return {
       success: true,
       accounts: [

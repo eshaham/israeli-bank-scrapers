@@ -101,6 +101,27 @@ describe('Behatsdaa scraper', () => {
     });
   });
 
+  it('should skip malformed variant entries without an order date', async () => {
+    const scraper = new BehatsdaaScraper({
+      ...testsConfig.options,
+      companyId: CompanyTypes.behatsdaa,
+    });
+    (scraper as any).page = {
+      evaluate: jest
+        .fn()
+        .mockResolvedValueOnce('token')
+        .mockResolvedValueOnce([
+          JSON.stringify({ data: { memberId: 'member-1', variants: [null, { orderDate: undefined }] } }),
+          200,
+        ]),
+    };
+
+    await expect(scraper.fetchData()).resolves.toEqual({
+      success: true,
+      accounts: [{ accountNumber: 'member-1', txns: [] }],
+    });
+  });
+
   it('should treat a purchase history without variants as an empty transaction list', async () => {
     const scraper = new BehatsdaaScraper({
       ...testsConfig.options,
