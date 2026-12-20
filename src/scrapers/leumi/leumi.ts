@@ -115,12 +115,12 @@ export function parseLeumiBalance(balanceDisplay?: string | number | null): numb
   return parseForeignAmount(balanceDisplay);
 }
 
-function extractTransactionsFromPage(
+export function extractTransactionsFromPage(
   transactions: any[],
   status: TransactionStatuses,
   options?: ScraperOptions,
 ): Transaction[] {
-  if (transactions === null || transactions.length === 0) {
+  if (!transactions?.length) {
     return [];
   }
 
