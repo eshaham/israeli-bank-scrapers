@@ -283,7 +283,7 @@ export default class OneZeroScraper extends BaseScraper<ScraperSpecificCredentia
           chargedCurrency: movement.movementCurrency,
           originalAmount: +movement.movementAmount * modifier,
           originalCurrency: movement.movementCurrency,
-          description: this.sanitizeHebrew(movement.description),
+          description: this.sanitizeHebrew(movement.description ?? ''),
           processedDate: movement.movementTimestamp,
           status: TransactionStatuses.Completed,
           type: hasInstallments ? TransactionTypes.Installments : TransactionTypes.Normal,

@@ -105,6 +105,25 @@ describe('OneZero movement pagination', () => {
     expect(account.balance).toBe(90);
   });
 
+  test('defaults a missing movement description to an empty string', async () => {
+    mockFetchGraphql.mockResolvedValue({
+      movements: {
+        movements: [
+          movement('missing-description', '2026-02-01T00:00:00Z', '100', {
+            description: undefined,
+          }),
+        ],
+        pagination: { hasMore: false, cursor: null },
+      },
+    });
+
+    const account = await (createScraper() as any).fetchPortfolioMovements(portfolio, new Date('2026-01-01T00:00:00Z'));
+
+    expect(account.txns).toHaveLength(1);
+    expect(account.txns[0].identifier).toBe('missing-description');
+    expect(account.txns[0].description).toBe('');
+  });
+
   test('maps debit/credit signs and reverses LTR-marked Hebrew descriptions', async () => {
     mockFetchGraphql.mockResolvedValue({
       movements: {
