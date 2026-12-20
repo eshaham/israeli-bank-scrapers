@@ -231,7 +231,10 @@ export default class OneZeroScraper extends BaseScraper<ScraperSpecificCredentia
 
   private async fetchPortfolioMovements(portfolio: Portfolio, startDate: Date): Promise<TransactionsAccount> {
     // TODO: Find out if we need the other accounts, there seems to always be one
-    const account = portfolio.accounts[0];
+    const account = portfolio.accounts.find(Boolean);
+    if (!account) {
+      throw new Error(`Portfolio ${portfolio.portfolioNum} has no accounts`);
+    }
     let cursor = null;
     const movements = [];
 

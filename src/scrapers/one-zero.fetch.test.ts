@@ -88,6 +88,37 @@ describe('OneZero fetchData customer/portfolio handling', () => {
     });
   });
 
+  test('uses the first non-null account when an earlier account entry is null', async () => {
+    mockFetchGraphql.mockImplementation((_url: string, query: string) => {
+      if (query === GET_CUSTOMER) {
+        return Promise.resolve({
+          customer: [
+            {
+              portfolios: [
+                {
+                  portfolioId: 'valid',
+                  portfolioNum: '111',
+                  accounts: [null, { accountId: 'good' }],
+                },
+              ],
+            },
+          ],
+        });
+      }
+      if (query === GET_MOVEMENTS) {
+        return Promise.resolve({
+          movements: { movements: [], pagination: { hasMore: false, cursor: null } },
+        });
+      }
+      return Promise.reject(new Error('unexpected query'));
+    });
+
+    await expect(createScraper().fetchData()).resolves.toEqual({
+      success: true,
+      accounts: [{ accountNumber: '111', balance: 0, txns: [] }],
+    });
+  });
+
   test('returns successful portfolios when another portfolio request fails', async () => {
     mockFetchGraphql.mockImplementation((_url: string, query: string, variables: any) => {
       if (query === GET_CUSTOMER) {
