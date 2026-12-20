@@ -74,6 +74,26 @@ describe('Visa Cal convertParsedDataToTransactions', () => {
     expect(result[0].processedDate).not.toBe(new Date(null as any).toISOString());
   });
 
+  test('drops transactions with a missing purchase date instead of dating them now', () => {
+    const result = convertParsedDataToTransactions([], {
+      result: {
+        cardsList: [
+          {
+            authDetalisList: [
+              {
+                trnPurchaseDate: undefined,
+                trnAmt: 10,
+                trnTypeCode: '5',
+              },
+            ],
+          },
+        ],
+      },
+    } as any);
+
+    expect(result).toEqual([]);
+  });
+
   test('maps a completed transaction without transTypeCommentDetails', () => {
     const result = convertParsedDataToTransactions(
       [

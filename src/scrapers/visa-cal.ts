@@ -367,8 +367,11 @@ export function convertParsedDataToTransactions(
   );
 
   const all: (ScrapedTransaction | ScrapedPendingTransaction)[] = [...pendingTransactions, ...completedTransactions];
+  const validTransactions = all.filter(
+    transaction => Boolean(transaction.trnPurchaseDate) && moment(transaction.trnPurchaseDate).isValid(),
+  );
 
-  return all.map(transaction => {
+  return validTransactions.map(transaction => {
     const numOfPayments = isPending(transaction) ? transaction.numberOfPayments : transaction.numOfPayments;
     const installments = numOfPayments
       ? {
