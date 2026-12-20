@@ -48,7 +48,7 @@ interface ScrapedTransactionData {
   };
 }
 
-function convertTransactions(
+export function convertTransactions(
   txns: ScrapedTransaction[],
   txnStatus: TransactionStatuses,
   options?: ScraperOptions,
@@ -56,12 +56,22 @@ function convertTransactions(
   if (!txns) {
     return [];
   }
-  return txns.map(txn => {
+  return txns.flatMap(txn => {
+    if (!txn?.OperationDate) {
+      return [];
+    }
+    const dateMoment = moment(txn.OperationDate, DATE_FORMAT);
+    if (!dateMoment.isValid()) {
+      return [];
+    }
+    const valueDateMoment = txn.ValueDate ? moment(txn.ValueDate, DATE_FORMAT) : undefined;
+    const date = dateMoment.toISOString();
+    const processedDate = valueDateMoment?.isValid() ? valueDateMoment.toISOString() : date;
     const result: Transaction = {
       type: TransactionTypes.Normal,
       identifier: txn.OperationNumber,
-      date: moment(txn.OperationDate, DATE_FORMAT).toISOString(),
-      processedDate: moment(txn.ValueDate, DATE_FORMAT).toISOString(),
+      date,
+      processedDate,
       originalAmount: txn.OperationAmount,
       originalCurrency: 'ILS',
       chargedAmount: txn.OperationAmount,
@@ -73,7 +83,7 @@ function convertTransactions(
       result.rawTransaction = getRawTransaction(txn);
     }
 
-    return result;
+    return [result];
   });
 }
 
