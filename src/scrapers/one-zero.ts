@@ -233,13 +233,11 @@ export default class OneZeroScraper extends BaseScraper<ScraperSpecificCredentia
     // TODO: Find out if we need the other accounts, there seems to always be one
     const account = portfolio.accounts[0];
     let cursor: string | null = null;
-    const movements = [];
+    const movements: Movement[] = [];
 
     while (!movements.length || new Date(movements[0].movementTimestamp) >= startDate) {
       debug(`Fetching transactions for account ${portfolio.portfolioNum}...`);
-      const {
-        movements: { movements: newMovements, pagination },
-      }: { movements: { movements: Movement[]; pagination: QueryPagination } } = await fetchGraphql(
+      const result: { movements?: { movements?: Movement[]; pagination?: QueryPagination } } = await fetchGraphql(
         GRAPHQL_API_URL,
         GET_MOVEMENTS,
         {
@@ -254,6 +252,8 @@ export default class OneZeroScraper extends BaseScraper<ScraperSpecificCredentia
         { authorization: `Bearer ${this.accessToken}` },
       );
 
+      const newMovements: Movement[] = result?.movements?.movements ?? [];
+      const pagination: QueryPagination | undefined = result?.movements?.pagination;
       const nextCursor: string | null = pagination?.cursor ?? null;
       if (!newMovements.length || (movements.length > 0 && nextCursor === cursor)) {
         debug('No new movements or cursor did not advance; stopping pagination');
@@ -262,7 +262,7 @@ export default class OneZeroScraper extends BaseScraper<ScraperSpecificCredentia
 
       movements.unshift(...newMovements);
       cursor = nextCursor;
-      if (!pagination.hasMore) {
+      if (!pagination?.hasMore) {
         break;
       }
     }

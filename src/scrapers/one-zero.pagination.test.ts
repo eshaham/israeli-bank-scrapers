@@ -105,6 +105,18 @@ describe('OneZero movement pagination', () => {
     expect(account.balance).toBe(90);
   });
 
+  test('stops cleanly when the server returns a response without movement data', async () => {
+    mockFetchGraphql.mockResolvedValue({});
+
+    const account = await (createScraper() as any).fetchPortfolioMovements(portfolio, new Date('2026-01-01T00:00:00Z'));
+
+    expect(account).toEqual({
+      accountNumber: '12345',
+      balance: 0,
+      txns: [],
+    });
+  });
+
   test('defaults a missing movement description to an empty string', async () => {
     mockFetchGraphql.mockResolvedValue({
       movements: {
