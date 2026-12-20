@@ -206,7 +206,7 @@ async function getAccountBalance(apiSiteUrl: string, page: Page, accountNumber: 
   return balanceAndCreditLimit?.currentBalance;
 }
 
-async function fetchAccountData(page: Page, baseUrl: string, options: ScraperOptions) {
+export async function fetchAccountData(page: Page, baseUrl: string, options: ScraperOptions) {
   const restContext = await getRestContext(page);
   const apiSiteUrl = `${baseUrl}/${restContext}`;
   const accountDataUrl = `${baseUrl}/ServerServices/general/accounts`;
@@ -229,28 +229,38 @@ async function fetchAccountData(page: Page, baseUrl: string, options: ScraperOpt
   const endDateStr = moment().format(DATE_FORMAT);
 
   const accounts: TransactionsAccount[] = [];
+  const errors: unknown[] = [];
 
   for (const account of openAccountsInfo) {
     debug('getting information for account %s', account.accountNumber);
     const accountNumber = `${account.bankNumber}-${account.branchNumber}-${account.accountNumber}`;
 
-    const balance = await getAccountBalance(apiSiteUrl, page, accountNumber);
-    const txns = await getAccountTransactions(
-      baseUrl,
-      apiSiteUrl,
-      page,
-      accountNumber,
-      startDateStr,
-      endDateStr,
-      additionalTransactionInformation,
-      options,
-    );
+    try {
+      const balance = await getAccountBalance(apiSiteUrl, page, accountNumber);
+      const txns = await getAccountTransactions(
+        baseUrl,
+        apiSiteUrl,
+        page,
+        accountNumber,
+        startDateStr,
+        endDateStr,
+        additionalTransactionInformation,
+        options,
+      );
 
-    accounts.push({
-      accountNumber,
-      balance,
-      txns,
-    });
+      accounts.push({
+        accountNumber,
+        balance,
+        txns,
+      });
+    } catch (error) {
+      debug('failed to fetch account %s, continuing: %s', accountNumber, error);
+      errors.push(error);
+    }
+  }
+
+  if (accounts.length === 0 && errors.length > 0) {
+    throw errors[0];
   }
 
   const accountData = {
