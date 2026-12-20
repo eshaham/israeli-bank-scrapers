@@ -40,11 +40,12 @@ export interface LoginOptions {
   waitUntil?: PuppeteerLifeCycleEvent;
 }
 
-async function getKeyByValue(object: PossibleLoginResults, value: string, page: Page): Promise<LoginResults> {
+export async function getKeyByValue(object: PossibleLoginResults, value: string, page: Page): Promise<LoginResults> {
   const keys = Object.keys(object);
   for (const key of keys) {
     // @ts-ignore
     const conditions = object[key];
+    if (!conditions) continue;
 
     for (const condition of conditions) {
       let result = false;
