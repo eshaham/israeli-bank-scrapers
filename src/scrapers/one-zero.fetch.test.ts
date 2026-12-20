@@ -71,4 +71,35 @@ describe('OneZero fetchData customer/portfolio handling', () => {
     });
     expect(mockFetchGraphql).toHaveBeenCalledTimes(2);
   });
+
+  test('returns successful portfolios when another portfolio request fails', async () => {
+    mockFetchGraphql.mockImplementation((_url: string, query: string, variables: any) => {
+      if (query === GET_CUSTOMER) {
+        return Promise.resolve({
+          customer: [
+            {
+              portfolios: [
+                { portfolioId: 'failing', portfolioNum: '000', accounts: [{ accountId: 'bad' }] },
+                { portfolioId: 'valid', portfolioNum: '111', accounts: [{ accountId: 'good' }] },
+              ],
+            },
+          ],
+        });
+      }
+      if (query === GET_MOVEMENTS) {
+        if (variables.portfolioId === 'failing') {
+          return Promise.reject(new Error('portfolio failed'));
+        }
+        return Promise.resolve({
+          movements: { movements: [], pagination: { hasMore: false, cursor: null } },
+        });
+      }
+      return Promise.reject(new Error('unexpected query'));
+    });
+
+    await expect(createScraper().fetchData()).resolves.toEqual({
+      success: true,
+      accounts: [{ accountNumber: '111', balance: 0, txns: [] }],
+    });
+  });
 });

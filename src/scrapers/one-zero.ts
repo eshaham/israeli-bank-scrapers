@@ -344,11 +344,24 @@ export default class OneZeroScraper extends BaseScraper<ScraperSpecificCredentia
       .flatMap(customer => customer.portfolios || [])
       .filter(portfolio => (portfolio.accounts?.length ?? 0) > 0);
 
+    const settled = await Promise.allSettled(
+      portfolios.map(portfolio => this.fetchPortfolioMovements(portfolio, startMoment.toDate())),
+    );
+    const accounts = settled
+      .filter((entry): entry is PromiseFulfilledResult<TransactionsAccount> => entry.status === 'fulfilled')
+      .map(entry => entry.value);
+    const failures = settled.filter((entry): entry is PromiseRejectedResult => entry.status === 'rejected');
+
+    if (accounts.length === 0 && failures.length > 0) {
+      throw failures[0].reason;
+    }
+    failures.forEach(failure => {
+      debug('Failed to fetch one portfolio, continuing with others: %s', failure.reason);
+    });
+
     return {
       success: true,
-      accounts: await Promise.all(
-        portfolios.map(portfolio => this.fetchPortfolioMovements(portfolio, startMoment.toDate())),
-      ),
+      accounts,
     };
   }
 }
