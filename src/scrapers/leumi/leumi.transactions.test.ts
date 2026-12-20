@@ -11,4 +11,21 @@ describe('Leumi extractTransactionsFromPage', () => {
   test.each([[null], [undefined], [[]]])('returns an empty list for %j', transactions => {
     expect(extractTransactionsFromPage(transactions as any, TransactionStatuses.Completed)).toEqual([]);
   });
+
+  test('drops rows with a missing or invalid DateUTC instead of dating them now', () => {
+    const rows = [
+      { DateUTC: undefined, Amount: 10 },
+      { DateUTC: 'not-a-date', Amount: 20 },
+      { DateUTC: '2026-01-01T00:00:00Z', Amount: 30, Description: 'Valid' },
+    ];
+
+    const result = extractTransactionsFromPage(rows, TransactionStatuses.Completed);
+
+    expect(result).toHaveLength(1);
+    expect(result[0]).toMatchObject({
+      date: '2026-01-01T00:00:00.000Z',
+      description: 'Valid',
+      chargedAmount: 30,
+    });
+  });
 });

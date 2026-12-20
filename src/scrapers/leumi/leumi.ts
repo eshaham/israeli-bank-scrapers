@@ -124,27 +124,32 @@ export function extractTransactionsFromPage(
     return [];
   }
 
-  const result: Transaction[] = transactions.map(rawTransaction => {
-    const date = moment(rawTransaction.DateUTC).milliseconds(0).toISOString();
-    const newTransaction: Transaction = {
-      status,
-      type: TransactionTypes.Normal,
-      date,
-      processedDate: date,
-      description: rawTransaction.Description || '',
-      identifier: rawTransaction.ReferenceNumberLong,
-      memo: rawTransaction.AdditionalData || '',
-      originalCurrency: SHEKEL_CURRENCY,
-      chargedAmount: rawTransaction.Amount,
-      originalAmount: rawTransaction.Amount,
-    };
+  const result: Transaction[] = transactions
+    .filter(
+      rawTransaction =>
+        Boolean(rawTransaction.DateUTC) && moment(rawTransaction.DateUTC, moment.ISO_8601, true).isValid(),
+    )
+    .map(rawTransaction => {
+      const date = moment(rawTransaction.DateUTC).milliseconds(0).toISOString();
+      const newTransaction: Transaction = {
+        status,
+        type: TransactionTypes.Normal,
+        date,
+        processedDate: date,
+        description: rawTransaction.Description || '',
+        identifier: rawTransaction.ReferenceNumberLong,
+        memo: rawTransaction.AdditionalData || '',
+        originalCurrency: SHEKEL_CURRENCY,
+        chargedAmount: rawTransaction.Amount,
+        originalAmount: rawTransaction.Amount,
+      };
 
-    if (options?.includeRawTransaction) {
-      newTransaction.rawTransaction = getRawTransaction(rawTransaction);
-    }
+      if (options?.includeRawTransaction) {
+        newTransaction.rawTransaction = getRawTransaction(rawTransaction);
+      }
 
-    return newTransaction;
-  });
+      return newTransaction;
+    });
 
   return result;
 }
