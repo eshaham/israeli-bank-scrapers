@@ -97,7 +97,9 @@ export async function fetchAccountData(page: Page, options: ScraperOptions): Pro
 
   const startDateStr = startMoment.format(DATE_FORMAT);
 
-  const accounts: string[] = accountInfo.UserAccountsData.UserAccounts.map(acc => acc.NewAccountInfo.AccountID);
+  const accounts: string[] = accountInfo.UserAccountsData.UserAccounts.filter(
+    acc => !!acc?.NewAccountInfo?.AccountID,
+  ).map(acc => acc.NewAccountInfo.AccountID);
   const accountsData: Array<{ accountNumber: string; balance: number; txns: Transaction[] }> = [];
   const errors: unknown[] = [];
 

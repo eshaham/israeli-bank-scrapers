@@ -8,7 +8,12 @@ function createPage() {
         return Promise.resolve([
           JSON.stringify({
             UserAccountsData: {
-              UserAccounts: [{ NewAccountInfo: { AccountID: '111' } }, { NewAccountInfo: { AccountID: '222' } }],
+              UserAccounts: [
+                null,
+                {},
+                { NewAccountInfo: { AccountID: '111' } },
+                { NewAccountInfo: { AccountID: '222' } },
+              ],
             },
           }),
           200,
