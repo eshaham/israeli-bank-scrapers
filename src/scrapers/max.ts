@@ -350,6 +350,25 @@ function prepareTransactions(
   return clonedTxns;
 }
 
+export async function scrapeMonths<T>(
+  months: Moment[],
+  fetchMonth: (month: Moment) => Promise<T>,
+): Promise<{ results: T[]; errors: unknown[] }> {
+  const results: T[] = [];
+  const errors: unknown[] = [];
+
+  for (const month of months) {
+    try {
+      results.push(await fetchMonth(month));
+    } catch (error) {
+      debug('failed to fetch month %s, continuing: %s', month.format('YYYY-MM'), error);
+      errors.push(error);
+    }
+  }
+
+  return { results, errors };
+}
+
 async function fetchTransactions(page: Page, options: ScraperOptions) {
   const futureMonthsToScrape = options.futureMonthsToScrape ?? 1;
   const defaultStartMoment = moment().subtract(1, 'years');
@@ -361,9 +380,13 @@ async function fetchTransactions(page: Page, options: ScraperOptions) {
   await loadCategories(page);
   const homePageCards = await loadHomePageData(page);
 
+  const { results, errors } = await scrapeMonths(allMonths, month => fetchTransactionsForMonth(page, month, options));
+  if (results.length === 0 && errors.length > 0) {
+    throw errors[0];
+  }
+
   let allResults: Record<string, Transaction[]> = {};
-  for (let i = 0; i < allMonths.length; i += 1) {
-    const result = await fetchTransactionsForMonth(page, allMonths[i], options);
+  for (const result of results) {
     allResults = addResult(allResults, result);
   }
 
