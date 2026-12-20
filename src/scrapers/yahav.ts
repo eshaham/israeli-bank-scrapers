@@ -1,6 +1,7 @@
 import moment, { type Moment } from 'moment';
 import { type Page } from 'puppeteer';
 import { SHEKEL_CURRENCY } from '../constants';
+import { parseAmount } from '../helpers/amounts';
 import {
   clickButton,
   elementPresentOnPage,
@@ -61,14 +62,9 @@ function getPossibleLoginResults(page: Page): PossibleLoginResults {
   return urls;
 }
 
-function getAmountData(amountStr: string) {
-  const amountStrCopy = amountStr.replace(',', '');
-  return parseFloat(amountStrCopy);
-}
-
 function getTxnAmount(txn: ScrapedTransaction) {
-  const credit = getAmountData(txn.credit);
-  const debit = getAmountData(txn.debit);
+  const credit = parseAmount(txn.credit);
+  const debit = parseAmount(txn.debit);
   return (Number.isNaN(credit) ? 0 : credit) - (Number.isNaN(debit) ? 0 : debit);
 }
 
