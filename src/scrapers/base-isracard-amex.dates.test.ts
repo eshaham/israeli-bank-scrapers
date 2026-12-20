@@ -59,4 +59,31 @@ describe('Isracard/Amex convertTransactions date fallbacks', () => {
 
     expect(transaction[0].processedDate).toBe('2026-03-01T00:00:00.000Z');
   });
+
+  test('drops a transaction when neither purchase date is present', () => {
+    const transaction = convertTransactions(
+      [
+        {
+          dealSumType: '2',
+          voucherNumberRatz: '123',
+          voucherNumberRatzOutbound: '456',
+          dealSumOutbound: undefined,
+          dealSum: 100,
+          paymentSum: 100,
+          paymentSumOutbound: 100,
+          fullPurchaseDate: undefined,
+          fullPurchaseDateOutbound: undefined,
+          fullPaymentDate: undefined,
+          fullSupplierNameHeb: 'Shop',
+          fullSupplierNameOutbound: undefined,
+          currencyId: 'ILS',
+          currentPaymentCurrency: 'ILS',
+          moreInfo: '',
+        } as any,
+      ],
+      '2026-03-01T00:00:00.000Z',
+    );
+
+    expect(transaction).toEqual([]);
+  });
 });

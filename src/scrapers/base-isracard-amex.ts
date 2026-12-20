@@ -270,12 +270,15 @@ export function convertTransactions(
       txn.dealSumType !== '1' && txn.voucherNumberRatz !== '000000000' && txn.voucherNumberRatzOutbound !== '000000000',
   );
 
-  return filteredTxns.map(txn => {
+  return filteredTxns.flatMap(txn => {
     const isOutbound = txn.dealSumOutbound;
     const txnDateStr = isOutbound
       ? txn.fullPurchaseDateOutbound || txn.fullPurchaseDate
       : txn.fullPurchaseDate || txn.fullPurchaseDateOutbound;
     const txnMoment = moment(txnDateStr, DATE_FORMAT);
+    if (!txnMoment.isValid()) {
+      return [];
+    }
 
     const paymentDateMoment = txn.fullPaymentDate ? moment(txn.fullPaymentDate, DATE_FORMAT) : undefined;
     const currentProcessedDate = paymentDateMoment?.isValid() ? paymentDateMoment.toISOString() : processedDate;
@@ -300,7 +303,7 @@ export function convertTransactions(
       result.rawTransaction = getRawTransaction(txn);
     }
 
-    return result;
+    return [result];
   });
 }
 
