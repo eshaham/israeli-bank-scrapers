@@ -201,40 +201,44 @@ export default class OneZeroScraper extends BaseScraper<ScraperSpecificCredentia
   }
 
   async login(credentials: ScraperSpecificCredentials): Promise<ScraperLoginResult> {
-    const otpTokenResult = await this.resolveOtpToken(credentials);
-    if (!otpTokenResult.success) {
-      return otpTokenResult;
+    try {
+      const otpTokenResult = await this.resolveOtpToken(credentials);
+      if (!otpTokenResult.success) {
+        return otpTokenResult;
+      }
+
+      debug('Requesting id token');
+      const getIdTokenResponse = await fetchPost(`${IDENTITY_SERVER_URL}/getIdToken`, {
+        otpSmsToken: otpTokenResult.longTermTwoFactorAuthToken,
+        email: credentials.email,
+        pass: credentials.password,
+        pinCode: '',
+      });
+
+      const {
+        resultData: { idToken },
+      } = getIdTokenResponse;
+
+      debug('Requesting session token');
+
+      const getSessionTokenResponse = await fetchPost(`${IDENTITY_SERVER_URL}/sessions/token`, {
+        idToken,
+        pass: credentials.password,
+      });
+
+      const {
+        resultData: { accessToken },
+      } = getSessionTokenResponse;
+
+      this.accessToken = accessToken;
+
+      return {
+        success: true,
+        persistentOtpToken: otpTokenResult.longTermTwoFactorAuthToken,
+      };
+    } catch (error) {
+      return createGenericError(error instanceof Error ? error.message : String(error));
     }
-
-    debug('Requesting id token');
-    const getIdTokenResponse = await fetchPost(`${IDENTITY_SERVER_URL}/getIdToken`, {
-      otpSmsToken: otpTokenResult.longTermTwoFactorAuthToken,
-      email: credentials.email,
-      pass: credentials.password,
-      pinCode: '',
-    });
-
-    const {
-      resultData: { idToken },
-    } = getIdTokenResponse;
-
-    debug('Requesting session token');
-
-    const getSessionTokenResponse = await fetchPost(`${IDENTITY_SERVER_URL}/sessions/token`, {
-      idToken,
-      pass: credentials.password,
-    });
-
-    const {
-      resultData: { accessToken },
-    } = getSessionTokenResponse;
-
-    this.accessToken = accessToken;
-
-    return {
-      success: true,
-      persistentOtpToken: otpTokenResult.longTermTwoFactorAuthToken,
-    };
   }
 
   private async fetchPortfolioMovements(portfolio: Portfolio, startDate: Date): Promise<TransactionsAccount> {

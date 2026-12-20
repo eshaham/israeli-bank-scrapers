@@ -56,4 +56,22 @@ describe('OneZero 2FA error results', () => {
       errorMessage: 'OTP rejected',
     });
   });
+
+  test('returns an error result when a login token request fails', async () => {
+    mockFetchPost
+      .mockResolvedValueOnce({ resultData: { idToken: 'id-token' } })
+      .mockRejectedValueOnce(new Error('session request failed'));
+
+    await expect(
+      createScraper().login({
+        email: 'user@example.com',
+        password: 'password',
+        otpLongTermToken: 'long-term-token',
+      }),
+    ).resolves.toEqual({
+      success: false,
+      errorType: ScraperErrorTypes.Generic,
+      errorMessage: 'session request failed',
+    });
+  });
 });
