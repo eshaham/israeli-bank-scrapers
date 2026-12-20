@@ -40,6 +40,40 @@ describe('Visa Cal convertParsedDataToTransactions', () => {
     expect(result).toEqual([]);
   });
 
+  test('treats a transaction with null debCrdDate as pending instead of an epoch date', () => {
+    const result = convertParsedDataToTransactions([], {
+      result: {
+        cardsList: [
+          {
+            authDetalisList: [
+              {
+                trnTypeCode: '5',
+                trnPurchaseDate: '2026-01-01T10:00:00Z',
+                trnAmt: 50,
+                trnCurrencySymbol: 'ILS',
+                merchantName: 'Shop',
+                branchCodeDesc: 'Food',
+                transTypeCommentDetails: [],
+                debCrdDate: null,
+              },
+            ],
+          },
+        ],
+      },
+    } as any);
+
+    expect(result).toHaveLength(1);
+    expect(result[0]).toMatchObject({
+      status: 'pending',
+      date: '2026-01-01T10:00:00.000Z',
+      processedDate: '2026-01-01T10:00:00.000Z',
+      chargedAmount: -50,
+      originalAmount: -50,
+      description: 'Shop',
+    });
+    expect(result[0].processedDate).not.toBe(new Date(null as any).toISOString());
+  });
+
   test('maps a completed transaction without transTypeCommentDetails', () => {
     const result = convertParsedDataToTransactions(
       [

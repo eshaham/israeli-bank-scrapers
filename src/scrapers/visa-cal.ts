@@ -206,7 +206,8 @@ function authModuleOrUndefined(result: any): AuthModule | undefined {
 function isPending(
   transaction: ScrapedTransaction | ScrapedPendingTransaction,
 ): transaction is ScrapedPendingTransaction {
-  return (transaction as ScrapedTransaction).debCrdDate === undefined; // an arbitrary field that only appears in a completed transaction
+  // `debCrdDate` only exists on completed transactions; treat missing/null/empty as pending
+  return !(transaction as ScrapedTransaction).debCrdDate;
 }
 
 function isCardTransactionDetails(
@@ -356,8 +357,7 @@ export function convertParsedDataToTransactions(
   pendingData?: CardPendingTransactionDetails | null,
   options?: ScraperOptions,
 ): Transaction[] {
-  const pendingTransactions =
-    pendingData?.result?.cardsList?.flatMap(card => card.authDetalisList ?? []) ?? [];
+  const pendingTransactions = pendingData?.result?.cardsList?.flatMap(card => card.authDetalisList ?? []) ?? [];
 
   const bankAccounts = data.flatMap(monthData => monthData.result?.bankAccounts ?? []);
   const regularDebitDays = bankAccounts.flatMap(accounts => accounts.debitDates ?? []);
