@@ -72,6 +72,22 @@ describe('OneZero fetchData customer/portfolio handling', () => {
     expect(mockFetchGraphql).toHaveBeenCalledTimes(2);
   });
 
+  test('tolerates null customers, null portfolios, and null accounts', async () => {
+    mockFetchGraphql.mockResolvedValue({
+      customer: [
+        null,
+        {
+          portfolios: [null, { portfolioId: 'empty', portfolioNum: '000', accounts: [null] }],
+        },
+      ],
+    });
+
+    await expect(createScraper().fetchData()).resolves.toEqual({
+      success: true,
+      accounts: [],
+    });
+  });
+
   test('returns successful portfolios when another portfolio request fails', async () => {
     mockFetchGraphql.mockImplementation((_url: string, query: string, variables: any) => {
       if (query === GET_CUSTOMER) {

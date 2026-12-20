@@ -341,8 +341,8 @@ export default class OneZeroScraper extends BaseScraper<ScraperSpecificCredentia
     }
 
     const portfolios = result.customer
-      .flatMap(customer => customer.portfolios || [])
-      .filter(portfolio => (portfolio.accounts?.length ?? 0) > 0);
+      .flatMap(customer => customer?.portfolios ?? [])
+      .filter(portfolio => (portfolio?.accounts?.filter(Boolean).length ?? 0) > 0);
 
     const settled = await Promise.allSettled(
       portfolios.map(portfolio => this.fetchPortfolioMovements(portfolio, startMoment.toDate())),
