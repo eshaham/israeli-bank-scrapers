@@ -277,9 +277,8 @@ export function convertTransactions(
       : txn.fullPurchaseDate || txn.fullPurchaseDateOutbound;
     const txnMoment = moment(txnDateStr, DATE_FORMAT);
 
-    const currentProcessedDate = txn.fullPaymentDate
-      ? moment(txn.fullPaymentDate, DATE_FORMAT).toISOString()
-      : processedDate;
+    const paymentDateMoment = txn.fullPaymentDate ? moment(txn.fullPaymentDate, DATE_FORMAT) : undefined;
+    const currentProcessedDate = paymentDateMoment?.isValid() ? paymentDateMoment.toISOString() : processedDate;
     const result: Transaction = {
       type: getTransactionType(txn),
       identifier: parseInt(isOutbound ? txn.voucherNumberRatzOutbound : txn.voucherNumberRatz, 10),
