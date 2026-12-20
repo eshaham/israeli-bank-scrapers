@@ -1,424 +1,491 @@
-# Israeli Bank Scrapers - Get closer to your own data!
+# <img src="./logo.png" width="120" height="120" alt="Logo" align="left" /> Israeli Bank Scrapers
 
-<img src="./logo.png" width="100" height="100" alt="Logo" align="left" />
+**Get closer to your own data.** Scrape transactions, balances and account details from every major Israeli bank and credit card company — programmatically, from Node.js.
 
-[![NPM](https://nodei.co/npm/israeli-bank-scrapers.png)](https://nodei.co/npm/israeli-bank-scrapers/)
+[![npm version](https://img.shields.io/npm/v/israeli-bank-scrapers?logo=npm&logoColor=white&color=cb3837)](https://www.npmjs.com/package/israeli-bank-scrapers)
+[![npm downloads](https://img.shields.io/npm/dm/israeli-bank-scrapers?logo=npm&logoColor=white)](https://www.npmjs.com/package/israeli-bank-scrapers)
+[![Node.js](https://img.shields.io/node/v/israeli-bank-scrapers?logo=nodedotjs&logoColor=white)](https://nodejs.org)
+[![License](https://img.shields.io/github/license/eshaham/israeli-bank-scrapers)](./LICENSE)
 
-[![npm version](https://badge.fury.io/js/israeli-bank-scrapers.svg)](https://badge.fury.io/js/israeli-bank-scrapers)
-[![Discord](https://img.shields.io/discord/924617301209260103?logo=discord)](https://discord.gg/2UvGM7aX4p)
+[![Node CI](https://github.com/eshaham/israeli-bank-scrapers/actions/workflows/nodeCI.yml/badge.svg)](https://github.com/eshaham/israeli-bank-scrapers/actions/workflows/nodeCI.yml)
+[![Lint](https://github.com/eshaham/israeli-bank-scrapers/actions/workflows/lint.yml/badge.svg)](https://github.com/eshaham/israeli-bank-scrapers/actions/workflows/lint.yml)
+[![Discord](https://img.shields.io/discord/924617301209260103?logo=discord&logoColor=white)](https://discord.gg/2UvGM7aX4p)
 
-> Important!
-> 
-> The scrapers are set to use timezone `Asia/Jerusalem` to avoid conflicts in case you're running the scrapers outside Israel.
- 
-# What's here?
-What you can find here is scrapers for all major Israeli banks and credit card companies. That's the plan at least.
-Currently only the following banks are supported:
-- Bank Hapoalim (thanks [@sebikaplun](https://github.com/sebikaplun))
-- Leumi Bank (thanks [@esakal](https://github.com/esakal))
-- Discount Bank
-- Mercantile Bank (thanks [@ezzatq](https://github.com/ezzatq) and [@kfirarad](https://github.com/kfirarad)))
-- Mizrahi Bank (thanks [@baruchiro](https://github.com/baruchiro))
-- Otsar Hahayal Bank (thanks [@matanelgabsi](https://github.com/matanelgabsi))
-- Visa Cal (thanks [@erikash](https://github.com/erikash), [@esakal](https://github.com/esakal) and [@nirgin](https://github.com/nirgin))
-- Max (Formerly Leumi Card)
-- Isracard
-- Amex (thanks [@erezd](https://github.com/erezd))
-- Union Bank (Thanks to Intuit FDP OpenSource Team [@dratler](https://github.com/dratler),[@kalinoy](https://github.com/kalinoy),[@shanigad](https://github.com/shanigad),[@dudiventura](https://github.com/dudiventura) and [@NoamGoren](https://github.com/NoamGoren))
-- Beinleumi (Thanks to [@dudiventura](https://github.com/dudiventura) from the Intuit FDP OpenSource Team)
-- Massad
-- Yahav (Thanks to [@gczobel](https://github.com/gczobel))
-- Beyhad Bishvilha - [ביחד בשבילך](https://www.hist.org.il/) (thanks [@esakal](https://github.com/esakal))
-- OneZero (Experimental) (thanks [@orzarchi](https://github.com/orzarchi))
-- Behatsdaa - [בהצדעה](behatsdaa.org.il) (thanks [@daniel-hauser](https://github.com/daniel-hauser))
+[Getting Started](#installation) · [Supported Scrapers](#supported-scrapers) · [Options](#scraper-options) · [2FA](#two-factor-authentication) · [Projects](#known-projects) · [Contributing](./CONTRIBUTING.md)
 
-# Prerequisites
-To use this you will need to have [Node.js](https://nodejs.org) >= 22.22.2 installed.
+> [!IMPORTANT]
+> The scrapers are configured to use the `Asia/Jerusalem` timezone, avoiding conflicts when running outside Israel.
 
-# Getting started
-To use these scrapers you'll need to install the package from npm:
+## Table of Contents
+
+- [Installation](#installation)
+- [Quick Start](#quick-start)
+- [Supported Scrapers](#supported-scrapers)
+- [Result Structure](#result-structure)
+- [Scraper Options](#scraper-options)
+- [External Browser & Context](#external-browser--context)
+- [Opt-in Features](#opt-in-features)
+- [Two-Factor Authentication](#two-factor-authentication)
+- [`israeli-bank-scrapers-core`](#israeli-bank-scrapers-core)
+- [Per-Scraper Credentials](#per-scraper-credentials)
+- [Known Projects](#known-projects)
+- [Contributing](#contributing)
+- [License](#license)
+
+## Installation
+
+Requires [Node.js](https://nodejs.org) `>= 22.22.2`.
+
 ```sh
 npm install israeli-bank-scrapers --save
 ```
-Then you can simply import and use it in your node module:
 
-```node
+## Quick Start
+
+```js
 import { CompanyTypes, createScraper } from 'israeli-bank-scrapers';
 
-(async function() {
+(async function () {
   try {
-    // read documentation below for available options
     const options = {
-      companyId: CompanyTypes.leumi, 
-      startDate: new Date('2020-05-01'),
+      companyId: CompanyTypes.leumi,
+      startDate: new Date('2025-01-01'),
       combineInstallments: false,
-      showBrowser: true 
+      showBrowser: true,
     };
 
-    // read documentation below for information about credentials
     const credentials = {
-      username: 'vr29485',
-      password: 'sometingsomething'
+      username: 'your-username',
+      password: 'your-password',
     };
 
     const scraper = createScraper(options);
     const scrapeResult = await scraper.scrape(credentials);
 
     if (scrapeResult.success) {
-      scrapeResult.accounts.forEach((account) => {
-        console.log(`found ${account.txns.length} transactions for account number ${account.accountNumber}`);
-      });
-    }
-    else {
+      for (const account of scrapeResult.accounts) {
+        console.log(`Found ${account.txns.length} transactions for account ${account.accountNumber}`);
+      }
+    } else {
       throw new Error(scrapeResult.errorType);
     }
-  } catch(e) {
-    console.error(`scraping failed for the following reason: ${e.message}`);
+  } catch (e) {
+    console.error(`Scraping failed: ${e.message}`);
   }
 })();
 ```
 
-Check the options declaration [here](./src/scrapers/interface.ts#L29) for available options.
+You can also inspect scraper metadata at runtime:
 
-Regarding credentials, you should provide the relevant credentials for the chosen company. See [this file](./src/definitions.ts) with list of credentials per company.
-
-The structure of the result object is as follows:
-
-```node
-{
-  success: boolean,
-  accounts: [{
-    accountNumber: string,
-    balance?: number, // Account balance. Not implemented for all accounts.
-    txns: [{
-      type: string, // can be either 'normal' or 'installments'
-      identifier: int, // only if exists
-      date: string, // ISO date string
-      processedDate: string, // ISO date string
-      originalAmount: double,
-      originalCurrency: string,
-      chargedAmount: double,
-      description: string,
-      memo: string, // can be null or empty
-      installments: { // only if exists
-        number: int, // the current installment number
-        total: int, // the total number of installments
-      },
-      status: string //can either be 'completed' or 'pending'
-    }],
-  }],
-  errorType: "INVALID_PASSWORD"|"CHANGE_PASSWORD"|"ACCOUNT_BLOCKED"|"UNKNOWN_ERROR"|"TIMEOUT"|"GENERIC", // only on success=false
-  errorMessage: string, // only on success=false
-}
-```
-
-You can also use the `SCRAPERS` list to get scraper metadata:
-```node
+```js
 import { SCRAPERS } from 'israeli-bank-scrapers';
 ```
 
-The return value is a list of scraper metadata:
-```node
+```js
 {
-  <companyId>: {
-    name: string, // the name of the scraper
-    loginFields: [ // a list of login field required by this scraper
-      '<some field>' // the name of the field
-    ]
+  [companyId]: {
+    name: 'The scraper display name',
+    loginFields: ['username', 'password'], // fields required by this scraper's credentials
   }
 }
 ```
 
-## Advanced options
+## Supported Scrapers
 
-### ExternalBrowserOptions
+| Company | `CompanyTypes` key | Credentials fields | Notes |
+| --- | --- | --- | --- |
+| Bank Hapoalim | `hapoalim` | `userCode`, `password` | Up to 1 year |
+| Bank Leumi | `leumi` | `username`, `password` | Up to 1 year |
+| Discount Bank | `discount` | `id`, `password`, `num` | Up to 1 year (minus 1 day) |
+| Mercantile Bank | `mercantile` | `id`, `password`, `num` | Up to 1 year (minus 1 day) · no memo field |
+| Mizrahi Bank | `mizrahi` | `username`, `password` | Up to 1 year |
+| Bank Otsar Hahayal | `otsarHahayal` | `username`, `password` | Up to 1 year |
+| Union Bank | `union` | `username`, `password` | — |
+| Beinleumi | `beinleumi` | `username`, `password` | — |
+| Massad | `massad` | `username`, `password` | — |
+| Bank Yahav | `yahav` | `username`, `nationalID`, `password` | Up to 6 months |
+| Visa Cal | `visaCal` | `username`, `password` | Up to 1 year |
+| Max (formerly Leumi Card) | `max` | `username`, `password` | Up to 1 year |
+| Isracard | `isracard` | `id`, `card6Digits`, `password` | Up to 1 year |
+| Amex | `amex` | `id`, `card6Digits`, `password` | Up to 1 year |
+| Beyhad Bishvilha — ביחד בשבילך | `beyahadBishvilha` | `id`, `password` | — |
+| Behatsdaa — בהצדעה | `behatsdaa` | `id`, `password` | — |
+| OneZero *(Experimental)* | `oneZero` | `email`, `password`, plus 2FA fields | See [2FA](#two-factor-authentication) |
+| Pagi | `pagi` | `username`, `password` | — |
 
-This option allows you to provide an externally created browser instance. You can get a browser directly from puppeteer via `puppeteer.launch()`.  
-Note that for backwards compatibility, the browser will be closed by the library after the scraper finishes unless `skipCloseBrowser` is set to true.
+## Result Structure
 
-Example:
+```ts
+{
+  success: boolean;
+  accounts: [{
+    accountNumber: string;
+    balance?: number; // Account balance. Not implemented for all accounts.
+    txns: [{
+      type: 'normal' | 'installments';
+      identifier?: string;
+      date: string;          // ISO date string
+      processedDate: string; // ISO date string
+      originalAmount: number;
+      originalCurrency: string;
+      chargedAmount: number;
+      description: string;
+      memo?: string | null;
+      installments?: {
+        number: number; // Current installment number
+        total: number;  // Total number of installments
+      };
+      status: 'completed' | 'pending';
+    }];
+  }];
+  futureDebits?: FutureDebit[];
+  errorType?: 'INVALID_PASSWORD' | 'CHANGE_PASSWORD' | 'ACCOUNT_BLOCKED' | 'UNKNOWN_ERROR' | 'TIMEOUT' | 'GENERIC';
+  errorMessage?: string;
+}
+```
 
-```typescript
+`errorType` and `errorMessage` are only present when `success` is `false`.
+
+## Scraper Options
+
+The full typed declaration lives in [`src/scrapers/interface.ts`](./src/scrapers/interface.ts). The most commonly used options:
+
+| Option | Type | Description |
+| --- | --- | --- |
+| `companyId` | `CompanyTypes` | **Required.** The company to scrape. |
+| `startDate` | `Date` | **Required.** Fetch transactions from this date onward. |
+| `combineInstallments` | `boolean` | Combine all installments into the first transaction. |
+| `showBrowser` | `boolean` | Show the browser window (default `false`, great for debugging). |
+| `verbose` | `boolean` | Include additional debug info in the output. |
+| `futureMonthsToScrape` | `number` | Scrape transactions up to X months in the future. |
+| `storeFailureScreenShotPath` | `string` | Save a screenshot on failure for debugging. |
+| `defaultTimeout` | `number` | Puppeteer `page.setDefaultTimeout` value in ms. |
+| `navigationRetryCount` | `number` | Retry navigation on failure (default `0`). |
+| `additionalTransactionInformation` | `boolean` | Fetch extra info (e.g. categories); slower. |
+| `includeRawTransaction` | `boolean` | Include the raw source transaction for debugging. |
+| `viewportSize` | `{ width; height }` | Browser viewport size (default `1024x768`). |
+| `preparePage` | `(page) => Promise<void>` | Customize the Puppeteer page before use. |
+| `prepareBrowser` | `(browser) => Promise<void>` | Customize the browser instance before use. |
+| `args` | `string[]` | Extra Chromium launch flags. |
+| `executablePath` | `string` | Path to a local Chromium binary (for `israeli-bank-scrapers-core`). |
+| `outputData` | `OutputDataOptions` | Control date filtering of the output. |
+| `optInFeatures` | `OptInFeatures[]` | Enable opt-in features. |
+
+See also [`src/definitions.ts`](./src/definitions.ts) for the credentials supported by each company.
+
+## External Browser & Context
+
+### External browser
+
+Provide an externally created browser (e.g. `puppeteer.launch()`). For backwards compatibility the library closes the browser when done unless `skipCloseBrowser` is `true`.
+
+```ts
 import puppeteer from 'puppeteer';
 import { CompanyTypes, createScraper } from 'israeli-bank-scrapers';
 
 const browser = await puppeteer.launch();
-const options = {
+const scraper = createScraper({
   companyId: CompanyTypes.leumi,
-  startDate: new Date('2020-05-01'),
+  startDate: new Date('2025-01-01'),
   browser,
-  skipCloseBrowser: true, // Or false [default] if you want it to auto-close
-};
-const scraper = createScraper(options);
-const scrapeResult = await scraper.scrape({ username: 'vr29485', password: 'sometingsomething' });
-await browser.close(); // Or not if `skipCloseBrowser` is false
+  skipCloseBrowser: true,
+});
+
+const result = await scraper.scrape({ username: 'your-username', password: 'your-password' });
+await browser.close();
 ```
 
-### ExternalBrowserContextOptions
+### External browser context
 
-This option allows you to provide a [browser context](https://pptr.dev/api/puppeteer.browsercontext). This is useful if you don't want to share cookies with other scrapers (i.e. multiple parallel runs of the same scraper with different users) without creating a new browser for each scraper.
+Share one browser across parallel scrapers without sharing cookies between them:
 
-Example:
-
-```typescript
+```ts
 import puppeteer from 'puppeteer';
 import { CompanyTypes, createScraper } from 'israeli-bank-scrapers';
 
 const browser = await puppeteer.launch();
 const browserContext = await browser.createBrowserContext();
-const options = {
+const scraper = createScraper({
   companyId: CompanyTypes.leumi,
-  startDate: new Date('2020-05-01'),
-  browserContext
-};
-const scraper = createScraper(options);
-const scrapeResult = await scraper.scrape({ username: 'vr29485', password: 'sometingsomething' });
+  startDate: new Date('2025-01-01'),
+  browserContext,
+});
+
+const result = await scraper.scrape({ username: 'your-username', password: 'your-password' });
 await browser.close();
 ```
 
-### OptIn Features
+## Opt-in Features
 
-Some scrapers support opt-in features that can be enabled by passing the `optInFeatures` option when creating the scraper.
-Opt in features are usually used for breaking changes that are not enabled by default to avoid breaking existing users.
+Some scrapers expose opt-in features for breaking changes that are not enabled by default. Pass them through `optInFeatures` when creating the scraper:
 
-See the [OptInFeatures](https://github.com/eshaham/israeli-bank-scrapers/blob/master/src/scrapers/interface.ts#:~:text=export-,type%20OptInFeatures) interface for available features.
-
-## Two-Factor Authentication Scrapers
-
-Some companies require two-factor authentication, and as such the scraper cannot be fully automated. When using the relevant scrapers, you have two options:
-1. Provide an async callback that knows how to retrieve real time secrets like OTP codes.
-2. When supported by the scraper - provide a "long term token". These are usually available if the financial provider only requires Two-Factor authentication periodically, and not on every login. You can retrieve your long term token from the relevant credit/banking app using reverse engineering and a MITM proxy, or use helper functions that are provided by some Two-Factor Auth scrapers (e.g. OneZero).
-
-
-```node
-import { CompanyTypes, createScraper } from 'israeli-bank-scrapers';
-import { prompt } from 'enquirer';
-
-// Option 1 - Provide a callback
-
-const result = await scraper.login({
- email: relevantAccount.credentials.email,
- password: relevantAccount.credentials.password,
- phoneNumber,
- otpCodeRetriever: async () => {
-  let otpCode;
-  while (!otpCode) {
-   otpCode = await questions('OTP Code?');
-  }
-
-  return otpCode[0];
- }
+```ts
+const scraper = createScraper({
+  companyId: CompanyTypes.mizrahi,
+  startDate: new Date('2025-01-01'),
+  optInFeatures: ['mizrahi:pendingIfNoIdentifier'],
 });
-
-// Option 2 - Retrieve a long term otp token (OneZero)
-await scraper.triggerTwoFactorAuth(phoneNumber);
-
-// OTP is sent, retrieve it somehow
-const otpCode='...';
-
-const result = scraper.getLongTermTwoFactorToken(otpCode);
-/*
-result = {
-  success: true;
-  longTermTwoFactorAuthToken: 'eyJraWQiOiJiNzU3OGM5Yy0wM2YyLTRkMzktYjBm...';
-}
- */
 ```
 
-# Getting deployed version of latest changes in master
-This library is deployed automatically to NPM with any change merged into the master branch. 
+Available features are declared in the [`OptInFeatures`](./src/scrapers/interface.ts) type.
 
-# `Israeli-bank-scrapers-core` library
+## Two-Factor Authentication
 
-> TL;DR this is the same library as the default library. The only difference is that it is using `puppeteer-core` instead of `puppeteer` which is useful if you are using frameworks like Electron to pack your application. 
->
-> In most cases you will probably want to use the default library (read [Getting Started](#getting-started) section).
+Some companies require 2FA, so they can't be fully automated. You can either provide an async callback that retrieves real-time secrets (like OTP codes), or — where supported — use a long-term token.
 
-Israeli bank scrapers library is published  twice:
- 1. [israeli-bank-scrapers](https://www.npmjs.com/package/israeli-bank-scrapers) - the default variation, great for common usage as node dependency in server application or cli.
- 2. [israeli-bank-scrapers-core](https://www.npmjs.com/package/israeli-bank-scrapers-core) - extremely useful for applications that bundle `node_modules` like Electron applications. 
- 
- ## Differences between default and core variations
-  
- The default variation [israeli-bank-scrapers](https://www.npmjs.com/package/israeli-bank-scrapers) is using [puppeteer](https://www.npmjs.com/package/puppeteer) which handles the installation of local chroumium on its' own. This behavior is very handy since it takes care on all the hard work figuring which chromium to download and manage the actual download process.  As a side effect it increases node_modules by several hundred megabytes. 
- 
- The core variation [israeli-bank-scrapers-core](https://www.npmjs.com/package/israeli-bank-scrapers-core) is using [puppeteer-core](https://www.npmjs.com/package/puppeteer-core) which is exactly the same library as `puppeteer` except that it doesn't download chromium when installed by npm. It is up to you to make sure the specific version of chromium is installed locally and provide a path to that version. It is useful in Electron applications since it doesn't bloat the size of the application and you can provide a much friendlier experience like loading the application and download it later when needed. 
- 
- To install `israeli-bank-scrapers-core`:
+**Option 1 — OTP callback**
+
+```js
+const result = await scraper.scrape({
+  email: 'your-email',
+  password: 'your-password',
+  phoneNumber: 'your-phone-number',
+  otpCodeRetriever: async () => {
+    // Prompt the user or read from your secret provider
+    return await promptForOtpCode();
+  },
+});
+```
+
+**Option 2 — Long-term token (e.g. OneZero)**
+
+```js
+await scraper.triggerTwoFactorAuth(phoneNumber);
+
+// OTP is sent; retrieve it from the user or your provider
+const otpCode = '123456';
+const tokenResult = scraper.getLongTermTwoFactorToken(otpCode);
+/*
+{
+  success: true,
+  longTermTwoFactorAuthToken: 'eyJraWQiOiJiNzU3OGM5Yy0wM2Yy...'
+}
+*/
+```
+
+## `israeli-bank-scrapers-core`
+
+> **TL;DR:** Same library, but built on `puppeteer-core` instead of `puppeteer` — ideal for Electron and bundled apps.
+
+The library is published twice:
+
+1. [`israeli-bank-scrapers`](https://www.npmjs.com/package/israeli-bank-scrapers) — the default, using `puppeteer`, which downloads and manages Chromium automatically (increases `node_modules` size by several hundred MB).
+2. [`israeli-bank-scrapers-core`](https://www.npmjs.com/package/israeli-bank-scrapers-core) — uses `puppeteer-core` with no bundled Chromium. You supply the Chromium binary path via `executablePath`.
+
 ```sh
 npm install israeli-bank-scrapers-core --save
 ```
 
-## Getting chromium version used by puppeteer-core
-When using the `israeli-bank-scrapers-core` it is up to you to make sure the relevant chromium version exists. You must:
-1. query for the specific chromium revision required by the `puppeteer-core` library being used.
-2. make sure that you have local version of that revision.
-3. provide an absolute path to `israeli-bank-scrapers-core` scrapers.
+### Providing Chromium for `puppeteer-core`
 
-Please read the following to learn more about the process: 
-1. To get the required chromium revision use the following code:
-```
+1. Get the required revision:
+
+```js
 import { getPuppeteerConfig } from 'israeli-bank-scrapers-core';
 
 const chromiumVersion = getPuppeteerConfig().chromiumRevision;
 ```
 
-2. Once you have the chromium revision, you can either download it manually or use other liraries like [download-chromium](https://www.npmjs.com/package/download-chromium) to fetch that version. The mentioned library is very handy as it caches the download and provide useful helpers like download progress information.
- 
- 3. provide the path to chromium to the library using the option key `executablePath`. 
+2. Download that Chromium revision manually or with a helper such as [`download-chromium`](https://www.npmjs.com/package/download-chromium) (which caches downloads and reports progress).
 
-# Specific definitions per scraper
+3. Pass the absolute path to the binary using the `executablePath` option.
 
-## Bank Hapoalim scraper
-This scraper expects the following credentials object:
-```node
-const credentials = {
-  userCode: <user identification code>,
-  password: <user password>
-};
-```
-This scraper supports fetching transaction from up to one year.
+## Per-Scraper Credentials
 
-## Bank Leumi scraper
-This scraper expects the following credentials object:
-```node
-const credentials = {
-  username: <user name>,
-  password: <user password>
-};
-```
-This scraper supports fetching transaction from up to one year.
+Every scraper expects a credentials object matching the fields below. See [`SCRAPERS`](./src/definitions.ts) for the canonical list.
 
-## Discount scraper
-This scraper expects the following credentials object:
-```node
-const credentials = {
-  id: <user identification number>,
-  password: <user password>,
-  num: <user identificaiton code>
-};
-```
-This scraper supports fetching transaction from up to one year (minus 1 day).
+<details>
+<summary><strong>Bank Hapoalim</strong></summary>
 
-## Mercantile scraper
-This scraper expects the following credentials object:
-```node
-const credentials = {
-  id: <user identification number>,
-  password: <user password>,
-  num: <user identificaiton code>
-};
-```
-This scraper supports fetching transaction from up to one year (minus 1 day).
-
-
-### Known Limitations
-- Missing memo field
-
-## Mizrahi scraper
-This scraper expects the following credentials object:
-```node
-const credentials = {
-  username: <user identification number>,
-  password: <user password>
-};
-```
-This scraper supports fetching transaction from up to one year.
-
-## Beinleumi & Massad
-These scrapers are essentially identical and expect the following credentials object:
-```node
-const credentials = {
-  username: <user name>,
-  password: <user password>
-};
+```js
+const credentials = { userCode: '<user identification code>', password: '<password>' };
 ```
 
-## Bank Otsar Hahayal scraper
-This scraper expects the following credentials object:
-```node
-const credentials = {
-  username: <user name>,
-  password: <user password>
-};
-```
-This scraper supports fetching transaction from up to one year.
+Supports fetching transactions from up to one year.
+</details>
 
-## Visa Cal scraper
-This scraper expects the following credentials object:
-```node
-const credentials = {
-  username: <user name>,
-  password: <user password>
-};
-```
-This scraper supports fetching transaction from up to one year.
+<details>
+<summary><strong>Bank Leumi</strong></summary>
 
-## Max scraper (Formerly Leumi-Card)
-This scraper expects the following credentials object:
-```node
-const credentials = {
-  username: <user name>,
-  password: <user password>
-};
-```
-This scraper supports fetching transaction from up to one year.
-
-## Isracard scraper
-This scraper expects the following credentials object:
-```node
-const credentials = {
-  id: <user identification number>,
-  card6Digits: <6 last digits of card>
-  password: <user password>
-};
-```
-This scraper supports fetching transaction from up to one year.
-
-## Amex scraper
-This scraper expects the following credentials object:
-```node
-const credentials = {
-  username: <user identification number>,
-  card6Digits: <6 last digits of card>
-  password: <user password>
-};
-```
-This scraper supports fetching transaction from up to one year.
-
-## Yahav
-This scraper expects the following credentials object:
-```node
-const credentials = {
-  username: <user name>,
-  password: <user password>,
-  nationalID: <user national ID>
-};
-```
-This scraper supports fetching transaction from up to six months.
-
-## Beyhad Bishvilha
-This scraper expects the following credentials object::
-```node
-const credentials = {
-  id: <user identification number>,
-  password: <user password>
-};
+```js
+const credentials = { username: '<user name>', password: '<password>' };
 ```
 
-# Known projects
-These are the projects known to be using this module:
-- [Scipio](https://github.com/t0mer/scipio) - A self-hosted RESTful API wrapper for fetching Israeli bank and credit card transactions over HTTP.
-- [Israeli YNAB updater](https://github.com/eshaham/israeli-ynab-updater) - A command line tool for exporting banks data to CSVs, formatted specifically for [YNAB](https://www.youneedabudget.com)
-- [Caspion](https://github.com/brafdlog/caspion) - An app for automatically sending transactions from Israeli banks and credit cards to budget tracking apps
-- [Finance Notifier](https://github.com/LiranBri/finance-notifier) - A simple script with the ability to send custom financial alerts to multiple contacts and platforms
-- [Moneyman](https://github.com/daniel-hauser/moneyman) - Automatically save transactions from all major Israeli banks and credit card companies, using GitHub actions (or a self hosted docker image)
-- [Firefly iii Importer](https://github.com/itairaz1/israeli-bank-firefly-importer) - A tool to import your banks data into [Firefly iii](https://www.firefly-iii.org/), a free and open source financial manager.
-- [Actual Budget Importer](https://github.com/tomerh2001/israeli-banks-actual-budget-importer) - A tool to import your banks data into [Actual Budget](https://actualbudget.com/), a free and open source financial manager.
-- [Clarify](https://github.com/tomyweiss/clarify-expences) - A full-stack personal finance app for tracking income and expenses.
-- [Asher MCP](https://github.com/shlomiuziel/asher-mcp) - Scrape & access your financial data with LLM using the Model Context Protocol.
+Supports fetching transactions from up to one year.
+</details>
 
-Built something interesting you want to share here? [Let me know](https://goo.gl/forms/5Fb9JAjvzMIpmzqo2).
+<details>
+<summary><strong>Discount Bank</strong></summary>
 
-# License
-The MIT License
+```js
+const credentials = { id: '<user identification number>', password: '<password>', num: '<user identification code>' };
+```
+
+Supports fetching transactions from up to one year (minus 1 day).
+</details>
+
+<details>
+<summary><strong>Mercantile Bank</strong></summary>
+
+```js
+const credentials = { id: '<user identification number>', password: '<password>', num: '<user identification code>' };
+```
+
+Supports fetching transactions from up to one year (minus 1 day). Known limitation: missing memo field.
+</details>
+
+<details>
+<summary><strong>Mizrahi Bank</strong></summary>
+
+```js
+const credentials = { username: '<user identification number>', password: '<password>' };
+```
+
+Supports fetching transactions from up to one year.
+</details>
+
+<details>
+<summary><strong>Beinleumi &amp; Massad</strong></summary>
+
+Identical scrapers:
+
+```js
+const credentials = { username: '<user name>', password: '<password>' };
+```
+</details>
+
+<details>
+<summary><strong>Bank Otsar Hahayal</strong></summary>
+
+```js
+const credentials = { username: '<user name>', password: '<password>' };
+```
+
+Supports fetching transactions from up to one year.
+</details>
+
+<details>
+<summary><strong>Union Bank</strong></summary>
+
+```js
+const credentials = { username: '<user name>', password: '<password>' };
+```
+</details>
+
+<details>
+<summary><strong>Visa Cal</strong></summary>
+
+```js
+const credentials = { username: '<user name>', password: '<password>' };
+```
+
+Supports fetching transactions from up to one year.
+</details>
+
+<details>
+<summary><strong>Max (formerly Leumi Card)</strong></summary>
+
+```js
+const credentials = { username: '<user name>', password: '<password>' };
+```
+
+Supports fetching transactions from up to one year.
+</details>
+
+<details>
+<summary><strong>Isracard</strong></summary>
+
+```js
+const credentials = { id: '<user identification number>', card6Digits: '<6 last digits of card>', password: '<password>' };
+```
+
+Supports fetching transactions from up to one year.
+</details>
+
+<details>
+<summary><strong>Amex</strong></summary>
+
+```js
+const credentials = { id: '<user identification number>', card6Digits: '<6 last digits of card>', password: '<password>' };
+```
+
+Supports fetching transactions from up to one year.
+</details>
+
+<details>
+<summary><strong>Bank Yahav</strong></summary>
+
+```js
+const credentials = { username: '<user name>', password: '<password>', nationalID: '<user national ID>' };
+```
+
+Supports fetching transactions from up to six months.
+</details>
+
+<details>
+<summary><strong>Beyhad Bishvilha</strong></summary>
+
+```js
+const credentials = { id: '<user identification number>', password: '<password>' };
+```
+</details>
+
+<details>
+<summary><strong>Behatsdaa</strong></summary>
+
+```js
+const credentials = { id: '<user identification number>', password: '<password>' };
+```
+</details>
+
+<details>
+<summary><strong>Pagi</strong></summary>
+
+```js
+const credentials = { username: '<user name>', password: '<password>' };
+```
+</details>
+
+<details>
+<summary><strong>OneZero (Experimental)</strong></summary>
+
+Requires 2FA — see [Two-Factor Authentication](#two-factor-authentication).
+
+```js
+const credentials = {
+  email: '<email>',
+  password: '<password>',
+  phoneNumber: '<phone number>',
+  otpCodeRetriever: async () => '<otp code>',
+  // or: otpLongTermToken: '<long-term token>'
+};
+```
+</details>
+
+## Known Projects
+
+Projects built with this library:
+
+| Project | Description |
+| --- | --- |
+| [Scipio](https://github.com/t0mer/scipio) | Self-hosted RESTful API wrapper for fetching Israeli bank and credit card transactions over HTTP. |
+| [Israeli YNAB updater](https://github.com/eshaham/israeli-ynab-updater) | CLI for exporting bank data to CSVs formatted for [YNAB](https://www.youneedabudget.com). |
+| [Caspion](https://github.com/brafdlog/caspion) | Automatically sends transactions from Israeli banks and credit cards to budget tracking apps. |
+| [Finance Notifier](https://github.com/LiranBri/finance-notifier) | Script for sending custom financial alerts to multiple contacts and platforms. |
+| [Moneyman](https://github.com/daniel-hauser/moneyman) | Automatically saves transactions from all major Israeli banks and credit card companies via GitHub Actions or self-hosted Docker. |
+| [Firefly III Importer](https://github.com/itairaz1/israeli-bank-firefly-importer) | Imports bank data into [Firefly III](https://www.firefly-iii.org/), an open-source personal finance manager. |
+| [Actual Budget Importer](https://github.com/tomerh2001/israeli-banks-actual-budget-importer) | Imports bank data into [Actual Budget](https://actualbudget.com/), an open-source personal finance manager. |
+| [Clarify](https://github.com/tomyweiss/clarify-expences) | Full-stack personal finance app for tracking income and expenses. |
+| [Asher MCP](https://github.com/shlomiuziel/asher-mcp) | Scrape and access your financial data with an LLM using the Model Context Protocol. |
+| [Penny](https://sergey-bar.github.io/Penny/) · [source](https://github.com/Sergey-Bar/Penny) | Personal finance app for managing expenses, budgets and bank data. |
+| [Awesome Open Source Israel](https://github.com/lirantal/awesome-opensource-israel) | Curated list of Israeli open-source projects, tools and resources. |
+
+Built something interesting you want to share here? [Let us know](https://goo.gl/forms/5Fb9JAjvzMIpmzqo2).
+
+## Contributing
+
+Contributions are welcome — see [CONTRIBUTING.md](./CONTRIBUTING.md) for development setup, tests, and guidelines. Bug reports and feature requests can be opened in [GitHub Issues](https://github.com/eshaham/israeli-bank-scrapers/issues).
+
+## License
+
+[MIT](./LICENSE)
