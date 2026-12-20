@@ -107,7 +107,7 @@ The structure of the result object is as follows:
       status: string //can either be 'completed' or 'pending'
     }],
   }],
-  errorType: "INVALID_PASSWORD"|"CHANGE_PASSWORD"|"ACCOUNT_BLOCKED"|"UNKNOWN_ERROR"|"TIMEOUT"|"GENERIC", // only on success=false
+  errorType: "TWO_FACTOR_RETRIEVER_MISSING"|"INVALID_PASSWORD"|"CHANGE_PASSWORD"|"ACCOUNT_BLOCKED"|"TIMEOUT"|"GENERIC"|"GENERAL_ERROR", // only on success=false
   errorMessage: string, // only on success=false
 }
 ```
