@@ -374,7 +374,7 @@ async function fetchCardBalances(page: Page, cardListPageUrl: string): Promise<M
   }
 }
 
-async function getExtraScrapTransaction(
+export async function getExtraScrapTransaction(
   page: Page,
   options: CompanyServiceOptions,
   month: Moment,
@@ -388,17 +388,23 @@ async function getExtraScrapTransaction(
   url.searchParams.set('moedChiuv', month.format('MMYYYY'));
 
   debug(`fetching extra scrap for transaction ${transaction.identifier} for month ${month.format('YYYY-MM')}`);
-  const data = await fetchGetWithinPage<ScrapedTransactionData>(page, url.toString());
-  if (!data) {
+  try {
+    const data = await fetchGetWithinPage<ScrapedTransactionData>(page, url.toString());
+    if (!data) {
+      return transaction;
+    }
+
+    const rawCategory = data.PirteyIska_204Bean?.sector ?? '';
+    return {
+      ...transaction,
+      category: rawCategory.trim(),
+      rawTransaction: getRawTransaction(data, transaction),
+    };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    debug(`failed to fetch extra scrap for transaction ${transaction.identifier}, keeping original: ${message}`);
     return transaction;
   }
-
-  const rawCategory = data.PirteyIska_204Bean?.sector ?? '';
-  return {
-    ...transaction,
-    category: rawCategory.trim(),
-    rawTransaction: getRawTransaction(data, transaction),
-  };
 }
 
 async function getExtraScrapAccount(

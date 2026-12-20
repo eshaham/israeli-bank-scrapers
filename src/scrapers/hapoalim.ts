@@ -144,7 +144,7 @@ async function fetchPoalimXSRFWithinPage(
   return fetchPostWithinPage<FetchedAccountTransactionsData>(page, url, [], headers);
 }
 
-async function getExtraScrap(
+export async function getExtraScrap(
   txnsResult: FetchedAccountTransactionsData,
   baseUrl: string,
   page: Page,
@@ -154,16 +154,20 @@ async function getExtraScrap(
     const { pfmDetails, serialNumber } = transaction;
     if (serialNumber !== 0) {
       const url = `${baseUrl}${pfmDetails}&accountId=${accountNumber}&lang=he`;
-      const extraTransactionDetails = (await fetchGetWithinPage<ScrapedPfmTransaction[]>(page, url)) || [];
-      if (extraTransactionDetails && extraTransactionDetails.length) {
-        const { transactionNumber } = extraTransactionDetails[0];
-        if (transactionNumber) {
-          return {
-            ...transaction,
-            referenceNumber: transactionNumber,
-            additionalInformation: extraTransactionDetails,
-          };
+      try {
+        const extraTransactionDetails = (await fetchGetWithinPage<ScrapedPfmTransaction[]>(page, url)) || [];
+        if (extraTransactionDetails && extraTransactionDetails.length) {
+          const { transactionNumber } = extraTransactionDetails[0];
+          if (transactionNumber) {
+            return {
+              ...transaction,
+              referenceNumber: transactionNumber,
+              additionalInformation: extraTransactionDetails,
+            };
+          }
         }
+      } catch (error) {
+        debug('failed to fetch extra transaction details, keeping original transaction: %s', error);
       }
     }
     return transaction;
