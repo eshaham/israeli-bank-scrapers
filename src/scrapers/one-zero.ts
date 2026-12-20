@@ -231,7 +231,10 @@ export default class OneZeroScraper extends BaseScraper<ScraperSpecificCredentia
 
   private async fetchPortfolioMovements(portfolio: Portfolio, startDate: Date): Promise<TransactionsAccount> {
     // TODO: Find out if we need the other accounts, there seems to always be one
-    const account = portfolio.accounts[0];
+    const account = portfolio.accounts.find(Boolean);
+    if (!account) {
+      throw new Error(`Portfolio ${portfolio.portfolioNum} has no accounts`);
+    }
     let cursor = null;
     const movements = [];
 
@@ -336,13 +339,32 @@ export default class OneZeroScraper extends BaseScraper<ScraperSpecificCredentia
       {},
       { authorization: `Bearer ${this.accessToken}` },
     );
-    const portfolios = result.customer.flatMap(customer => customer.portfolios || []);
+    if (!Array.isArray(result?.customer) || result.customer.length === 0) {
+      return createGenericError('No customer data found');
+    }
+
+    const portfolios = result.customer
+      .flatMap(customer => customer?.portfolios ?? [])
+      .filter(portfolio => (portfolio?.accounts?.filter(Boolean).length ?? 0) > 0);
+
+    const settled = await Promise.allSettled(
+      portfolios.map(portfolio => this.fetchPortfolioMovements(portfolio, startMoment.toDate())),
+    );
+    const accounts = settled
+      .filter((entry): entry is PromiseFulfilledResult<TransactionsAccount> => entry.status === 'fulfilled')
+      .map(entry => entry.value);
+    const failures = settled.filter((entry): entry is PromiseRejectedResult => entry.status === 'rejected');
+
+    if (accounts.length === 0 && failures.length > 0) {
+      throw failures[0].reason;
+    }
+    failures.forEach(failure => {
+      debug('Failed to fetch one portfolio, continuing with others: %s', failure.reason);
+    });
 
     return {
       success: true,
-      accounts: await Promise.all(
-        portfolios.map(portfolio => this.fetchPortfolioMovements(portfolio, startMoment.toDate())),
-      ),
+      accounts,
     };
   }
 }
