@@ -159,7 +159,7 @@ function getCardBalance(card: HomePageCard): number | undefined {
 }
 
 export function getCardBalanceDate(card: HomePageCard): string | undefined {
-  const shekelEntry = card.CycleSummary?.find(entry => entry.CurrencySymbol?.includes('₪'));
+  const shekelEntry = card.CycleSummary?.find(entry => entry?.CurrencySymbol?.includes('₪'));
   return shekelEntry ? shekelEntry.Date : undefined;
 }
 

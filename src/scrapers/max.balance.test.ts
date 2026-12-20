@@ -33,4 +33,15 @@ describe('Max getCardBalanceDate', () => {
       }),
     ).toBeUndefined();
   });
+
+  test('skips null CycleSummary entries and finds a later shekel entry', () => {
+    const card = {
+      Last4Digits: '1234',
+      CreditLimit: 10000,
+      OpenToBuy: 8000,
+      CycleSummary: [null, { Date: '2026-01-15', CurrencySymbol: '₪' }],
+    };
+
+    expect(getCardBalanceDate(card as any)).toBe('2026-01-15');
+  });
 });
