@@ -261,9 +261,12 @@ export function getMemo({
   return promotion ? [memo, promotion].filter(Boolean).join(' | ') : memo;
 }
 
-function mapTransaction(rawTransaction: ScrapedTransaction, options?: ScraperOptions): Transaction {
-  const isPending = rawTransaction.paymentDate === null;
-  const processedDate = moment(isPending ? rawTransaction.purchaseDate : rawTransaction.paymentDate).toISOString();
+export function mapTransaction(rawTransaction: ScrapedTransaction, options?: ScraperOptions): Transaction {
+  const isPending = !rawTransaction.paymentDate;
+  const paymentDateMoment = rawTransaction.paymentDate ? moment(rawTransaction.paymentDate) : undefined;
+  const processedDate = paymentDateMoment?.isValid()
+    ? paymentDateMoment.toISOString()
+    : moment(rawTransaction.purchaseDate).toISOString();
   const status = isPending ? TransactionStatuses.Pending : TransactionStatuses.Completed;
 
   const installments = getInstallmentsInfo(rawTransaction.comments);
