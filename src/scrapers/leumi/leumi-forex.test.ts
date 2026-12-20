@@ -69,7 +69,14 @@ describe('parseForeignAmount', () => {
 
   test('strips currency symbols and bidi marks', () => {
     expect(parseForeignAmount('₪ 1,234.56')).toBe(1234.56);
+    expect(parseForeignAmount('₪ - 1,234.56')).toBe(-1234.56);
     expect(parseForeignAmount('\u200f1,234.56\u200e')).toBe(1234.56);
+  });
+
+  test('accepts numeric values including zero', () => {
+    expect(parseForeignAmount(0)).toBe(0);
+    expect(parseForeignAmount(-1234.56)).toBe(-1234.56);
+    expect(parseForeignAmount(Number.POSITIVE_INFINITY)).toBe(0);
   });
 
   test('returns 0 for malformed numeric strings', () => {

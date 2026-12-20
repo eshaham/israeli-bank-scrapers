@@ -95,13 +95,19 @@ export function mapForeignCurrency(label: string): string | undefined {
   return match ? FOREIGN_CURRENCY_BY_LABEL[match] : undefined;
 }
 
-export function parseForeignAmount(cellText: string): number {
+export function parseForeignAmount(cellText: string | number): number {
+  if (typeof cellText === 'number') {
+    return Number.isFinite(cellText) ? cellText : 0;
+  }
   const trimmed = (cellText || '').trim();
   if (!trimmed) {
     return 0;
   }
 
-  let text = trimmed.replace(/[,\s\u00a0\u200e\u200f\u202a-\u202e]/g, '').replace(/\u2212/g, '-');
+  let text = trimmed
+    .replace(/[,\s\u00a0\u200e\u200f\u202a-\u202e]/g, '')
+    .replace(/[₪$€£]/g, '')
+    .replace(/\u2212/g, '-');
   let isNegative = false;
   if (/^\(.+\)$/.test(text)) {
     isNegative = true;
