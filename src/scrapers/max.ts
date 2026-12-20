@@ -158,8 +158,8 @@ function getCardBalance(card: HomePageCard): number | undefined {
   return Math.round(balance * 100) / 100;
 }
 
-function getCardBalanceDate(card: HomePageCard): string | undefined {
-  const shekelEntry = card.CycleSummary?.find(entry => entry.CurrencySymbol.includes('₪'));
+export function getCardBalanceDate(card: HomePageCard): string | undefined {
+  const shekelEntry = card.CycleSummary?.find(entry => entry?.CurrencySymbol?.includes('₪'));
   return shekelEntry ? shekelEntry.Date : undefined;
 }
 
