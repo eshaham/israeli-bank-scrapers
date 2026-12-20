@@ -230,7 +230,7 @@ async function fetchRegularAccounts(
   return fetchTransactions(page, startDate, options);
 }
 
-async function getSavingsAccounts(page: Page, accountId: string): Promise<TransactionsAccount[]> {
+export async function getSavingsAccounts(page: Page, accountId: string): Promise<TransactionsAccount[]> {
   debug('========== FETCHING SAVINGS ACCOUNTS ==========');
   debug('Account: %s', accountId);
 
@@ -247,7 +247,7 @@ async function getSavingsAccounts(page: Page, accountId: string): Promise<Transa
     debug('✓ Found %d savings deposits', savingsData.depositsAndSavingsItems.length);
 
     // Create a separate account for each individual deposit
-    for (const deposit of savingsData.depositsAndSavingsItems) {
+    for (const deposit of savingsData.depositsAndSavingsItems.filter(Boolean)) {
       const balance = deposit.currentBalance;
       const savingsAccountNumber = `${accountId}-${deposit.depositId}`;
 
