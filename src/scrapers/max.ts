@@ -299,7 +299,7 @@ interface ScrapedTransactionsResult {
   };
 }
 
-async function fetchTransactionsForMonth(page: Page, monthMoment: Moment, options?: ScraperOptions) {
+export async function fetchTransactionsForMonth(page: Page, monthMoment: Moment, options?: ScraperOptions) {
   const url = getTransactionsUrl(monthMoment);
 
   const data = await fetchGetWithinPage<ScrapedTransactionsResult>(page, url);
@@ -307,9 +307,9 @@ async function fetchTransactionsForMonth(page: Page, monthMoment: Moment, option
 
   if (!data || !data.result) return transactionsByAccount;
 
-  data.result.transactions
+  (data.result.transactions ?? [])
     // Filter out non-transactions without a plan type, e.g. summary rows
-    .filter(transaction => !!transaction.planName)
+    .filter(transaction => !!transaction?.planName && !!transaction.purchaseDate && !!transaction.shortCardNumber)
     .forEach((transaction: ScrapedTransaction) => {
       if (!transactionsByAccount[transaction.shortCardNumber]) {
         transactionsByAccount[transaction.shortCardNumber] = [];
