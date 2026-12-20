@@ -594,6 +594,7 @@ class IsracardAmexBaseScraper extends BaseScraperWithBrowser<ScraperSpecificCred
         return {
           success: false,
           errorType: ScraperErrorTypes.ChangePassword,
+          errorMessage: 'Password change is required',
         };
       }
 
@@ -601,6 +602,7 @@ class IsracardAmexBaseScraper extends BaseScraperWithBrowser<ScraperSpecificCred
       return {
         success: false,
         errorType: ScraperErrorTypes.InvalidPassword,
+        errorMessage: 'Invalid username or password',
       };
     }
 
@@ -609,6 +611,7 @@ class IsracardAmexBaseScraper extends BaseScraperWithBrowser<ScraperSpecificCred
       return {
         success: false,
         errorType: ScraperErrorTypes.ChangePassword,
+        errorMessage: 'Password change is required',
       };
     }
 
@@ -616,6 +619,7 @@ class IsracardAmexBaseScraper extends BaseScraperWithBrowser<ScraperSpecificCred
     return {
       success: false,
       errorType: ScraperErrorTypes.InvalidPassword,
+      errorMessage: 'Invalid username or password',
     };
   }
 
