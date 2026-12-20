@@ -60,6 +60,10 @@ describe('Isracard/Amex convertTransactions date fallbacks', () => {
     expect(transaction[0].processedDate).toBe('2026-03-01T00:00:00.000Z');
   });
 
+  test('skips null transaction entries in partial responses', () => {
+    expect(convertTransactions([null, undefined] as any, '2026-03-01T00:00:00.000Z')).toEqual([]);
+  });
+
   test('drops a transaction when neither purchase date is present', () => {
     const transaction = convertTransactions(
       [

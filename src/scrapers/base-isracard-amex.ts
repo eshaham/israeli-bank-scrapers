@@ -267,7 +267,10 @@ export function convertTransactions(
 ): Transaction[] {
   const filteredTxns = txns.filter(
     txn =>
-      txn.dealSumType !== '1' && txn.voucherNumberRatz !== '000000000' && txn.voucherNumberRatzOutbound !== '000000000',
+      txn &&
+      txn.dealSumType !== '1' &&
+      txn.voucherNumberRatz !== '000000000' &&
+      txn.voucherNumberRatzOutbound !== '000000000',
   );
 
   return filteredTxns.flatMap(txn => {
