@@ -357,18 +357,18 @@ export function convertParsedDataToTransactions(
   pendingData?: CardPendingTransactionDetails | null,
   options?: ScraperOptions,
 ): Transaction[] {
-  const pendingTransactions = pendingData?.result?.cardsList?.flatMap(card => card.authDetalisList ?? []) ?? [];
+  const pendingTransactions = pendingData?.result?.cardsList?.flatMap(card => card?.authDetalisList ?? []) ?? [];
 
-  const bankAccounts = data.flatMap(monthData => monthData.result?.bankAccounts ?? []);
-  const regularDebitDays = bankAccounts.flatMap(accounts => accounts.debitDates ?? []);
-  const immediateDebitDays = bankAccounts.flatMap(accounts => accounts.immidiateDebits?.debitDays ?? []);
+  const bankAccounts = data.flatMap(monthData => monthData?.result?.bankAccounts ?? []);
+  const regularDebitDays = bankAccounts.flatMap(accounts => accounts?.debitDates ?? []);
+  const immediateDebitDays = bankAccounts.flatMap(accounts => accounts?.immidiateDebits?.debitDays ?? []);
   const completedTransactions = [...regularDebitDays, ...immediateDebitDays].flatMap(
-    debitDate => debitDate.transactions ?? [],
+    debitDate => debitDate?.transactions ?? [],
   );
 
   const all: (ScrapedTransaction | ScrapedPendingTransaction)[] = [...pendingTransactions, ...completedTransactions];
   const validTransactions = all.filter(
-    transaction => Boolean(transaction.trnPurchaseDate) && moment(transaction.trnPurchaseDate).isValid(),
+    transaction => Boolean(transaction?.trnPurchaseDate) && moment(transaction.trnPurchaseDate).isValid(),
   );
 
   return validTransactions.map(transaction => {

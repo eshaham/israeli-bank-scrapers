@@ -74,6 +74,27 @@ describe('Visa Cal convertParsedDataToTransactions', () => {
     expect(result[0].processedDate).not.toBe(new Date(null as any).toISOString());
   });
 
+  test('tolerates null entries in partial responses', () => {
+    const result = convertParsedDataToTransactions(
+      [
+        {
+          result: {
+            bankAccounts: [
+              null,
+              {
+                debitDates: [null],
+                immidiateDebits: { debitDays: [null] },
+              },
+            ],
+          },
+        } as any,
+      ],
+      { result: { cardsList: [null, { authDetalisList: [null] }] } } as any,
+    );
+
+    expect(result).toEqual([]);
+  });
+
   test('drops transactions with a missing purchase date instead of dating them now', () => {
     const result = convertParsedDataToTransactions([], {
       result: {
