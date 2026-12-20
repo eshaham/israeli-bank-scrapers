@@ -9,7 +9,7 @@ import { waitForNavigation } from '../../helpers/navigation';
 import { TransactionStatuses, TransactionTypes, type Transaction, type TransactionsAccount } from '../../transactions';
 import { BaseScraperWithBrowser, LoginResults, type LoginOptions } from '../base-scraper-with-browser';
 import { type ScraperOptions, type ScraperScrapingResult } from '../interface';
-import { fetchForeignCurrencyAccounts } from './leumi-forex';
+import { fetchForeignCurrencyAccounts, parseForeignAmount } from './leumi-forex';
 
 const debug = getDebug('leumi');
 const BASE_URL = 'https://hb2.bankleumi.co.il';
@@ -20,7 +20,7 @@ const SAVINGS_URL = `${BASE_URL}/uiapiproxy/v1/digital-retails/mobile/accounts/1
 
 const DATE_FORMAT = 'DD.MM.YY';
 const ACCOUNT_BLOCKED_MSG = 'המנוי חסום';
-const INVALID_PASSWORD_MSG = 'אחד או יותר מפרטי ההזדהות שמסרת שגויים. ניתן לנסות שוב';
+const INVALID_PASSWORD_MSG = 'אחד או יותר מפרטי ההזדהות';
 const CHANGE_PASSWORD_MODAL_SELECTOR = 'form input[name="newPwd"]';
 
 interface SavingsDepositItem {
@@ -67,11 +67,10 @@ function getPossibleLoginResults() {
         if (!options || !options.page) {
           throw new Error('missing page options argument');
         }
-        const errorMessage = await pageEvalAll(options.page, 'svg#Capa_1', '', element => {
-          return (element[0]?.parentElement?.children[1] as HTMLDivElement)?.innerText;
-        });
-
-        return errorMessage?.startsWith(INVALID_PASSWORD_MSG);
+        // The legacy svg#Capa_1 icon anchor no longer exists on the redesigned logon page;
+        // detect the stable invalid-credentials phrasing anywhere in the page text.
+        const bodyText = await options.page.evaluate(() => document.body?.innerText ?? '');
+        return bodyText.includes(INVALID_PASSWORD_MSG);
       },
     ],
     [LoginResults.AccountBlocked]: [
@@ -106,36 +105,51 @@ function createLoginFields(credentials: ScraperSpecificCredentials) {
   ];
 }
 
-function extractTransactionsFromPage(
+export function parseLeumiBalance(balanceDisplay?: string | number | null): number | undefined {
+  if (balanceDisplay === undefined || balanceDisplay === null || balanceDisplay === '') {
+    return undefined;
+  }
+  if (typeof balanceDisplay === 'number') {
+    return Number.isFinite(balanceDisplay) ? balanceDisplay : undefined;
+  }
+  return parseForeignAmount(balanceDisplay);
+}
+
+export function extractTransactionsFromPage(
   transactions: any[],
   status: TransactionStatuses,
   options?: ScraperOptions,
 ): Transaction[] {
-  if (transactions === null || transactions.length === 0) {
+  if (!transactions?.length) {
     return [];
   }
 
-  const result: Transaction[] = transactions.map(rawTransaction => {
-    const date = moment(rawTransaction.DateUTC).milliseconds(0).toISOString();
-    const newTransaction: Transaction = {
-      status,
-      type: TransactionTypes.Normal,
-      date,
-      processedDate: date,
-      description: rawTransaction.Description || '',
-      identifier: rawTransaction.ReferenceNumberLong,
-      memo: rawTransaction.AdditionalData || '',
-      originalCurrency: SHEKEL_CURRENCY,
-      chargedAmount: rawTransaction.Amount,
-      originalAmount: rawTransaction.Amount,
-    };
+  const result: Transaction[] = transactions
+    .filter(
+      rawTransaction =>
+        Boolean(rawTransaction.DateUTC) && moment(rawTransaction.DateUTC, moment.ISO_8601, true).isValid(),
+    )
+    .map(rawTransaction => {
+      const date = moment(rawTransaction.DateUTC).milliseconds(0).toISOString();
+      const newTransaction: Transaction = {
+        status,
+        type: TransactionTypes.Normal,
+        date,
+        processedDate: date,
+        description: rawTransaction.Description || '',
+        identifier: rawTransaction.ReferenceNumberLong,
+        memo: rawTransaction.AdditionalData || '',
+        originalCurrency: SHEKEL_CURRENCY,
+        chargedAmount: rawTransaction.Amount,
+        originalAmount: rawTransaction.Amount,
+      };
 
-    if (options?.includeRawTransaction) {
-      newTransaction.rawTransaction = getRawTransaction(rawTransaction);
-    }
+      if (options?.includeRawTransaction) {
+        newTransaction.rawTransaction = getRawTransaction(rawTransaction);
+      }
 
-    return newTransaction;
-  });
+      return newTransaction;
+    });
 
   return result;
 }
@@ -193,7 +207,7 @@ async function fetchTransactionsForAccount(
 
   const pendingTransactions = response.TodayTransactionsItems;
   const transactions = response.HistoryTransactionsItems;
-  const balance = response.BalanceDisplay ? parseFloat(response.BalanceDisplay) : undefined;
+  const balance = parseLeumiBalance(response.BalanceDisplay);
 
   const pendingTxns = extractTransactionsFromPage(pendingTransactions, TransactionStatuses.Pending, options);
   const completedTxns = extractTransactionsFromPage(transactions, TransactionStatuses.Completed, options);
@@ -216,7 +230,7 @@ async function fetchRegularAccounts(
   return fetchTransactions(page, startDate, options);
 }
 
-async function getSavingsAccounts(page: Page, accountId: string): Promise<TransactionsAccount[]> {
+export async function getSavingsAccounts(page: Page, accountId: string): Promise<TransactionsAccount[]> {
   debug('========== FETCHING SAVINGS ACCOUNTS ==========');
   debug('Account: %s', accountId);
 
@@ -233,7 +247,7 @@ async function getSavingsAccounts(page: Page, accountId: string): Promise<Transa
     debug('✓ Found %d savings deposits', savingsData.depositsAndSavingsItems.length);
 
     // Create a separate account for each individual deposit
-    for (const deposit of savingsData.depositsAndSavingsItems) {
+    for (const deposit of savingsData.depositsAndSavingsItems.filter(Boolean)) {
       const balance = deposit.currentBalance;
       const savingsAccountNumber = `${accountId}-${deposit.depositId}`;
 
@@ -259,20 +273,44 @@ async function getSavingsAccounts(page: Page, accountId: string): Promise<Transa
   return accounts;
 }
 
+export function normalizeAccountIds(ids: (string | null | undefined)[]): string[] {
+  return ids.map(id => id?.trim() ?? '').filter(Boolean);
+}
+
+export async function scrapeAccounts<T>(
+  accountsIds: string[],
+  selectAccount: (accountId: string) => Promise<void>,
+  fetchAccount: (accountId: string) => Promise<T>,
+): Promise<{ accounts: T[]; errors: unknown[] }> {
+  const accounts: T[] = [];
+  const errors: unknown[] = [];
+
+  for (const accountId of accountsIds) {
+    try {
+      await selectAccount(accountId);
+      accounts.push(await fetchAccount(accountId));
+    } catch (error) {
+      debug('failed to fetch account %s, continuing: %s', accountId, error);
+      errors.push(error);
+    }
+  }
+
+  return { accounts, errors };
+}
+
 async function fetchTransactions(
   page: Page,
   startDate: Moment,
   options: ScraperOptions,
 ): Promise<TransactionsAccount[]> {
-  const accounts: TransactionsAccount[] = [];
-
   // DEVELOPER NOTICE the account number received from the server is being altered at
   // runtime for some accounts after 1-2 seconds so we need to hang the process for a short while.
   await hangProcess(4000);
 
-  const accountsIds = (await page.evaluate(() =>
+  const rawAccountsIds = await page.evaluate(() =>
     Array.from(document.querySelectorAll('app-masked-number-combo span.display-number-li'), e => e.textContent),
-  )) as string[];
+  );
+  const accountsIds = normalizeAccountIds(rawAccountsIds);
 
   // due to a bug, the altered value might include undesired signs like & that should be removed
 
@@ -280,14 +318,20 @@ async function fetchTransactions(
     throw new Error('Failed to extract or parse the account number');
   }
 
-  for (const accountId of accountsIds) {
-    if (accountsIds.length > 1) {
-      // get list of accounts and check accountId
-      await clickByXPath(page, 'xpath///*[contains(@class, "number") and contains(@class, "combo-inner")]');
-      await clickByXPath(page, `xpath///span[contains(text(), '${accountId}')]`);
-    }
+  const { accounts, errors } = await scrapeAccounts(
+    accountsIds,
+    async accountId => {
+      if (accountsIds.length > 1) {
+        // get list of accounts and check accountId
+        await clickByXPath(page, 'xpath///*[contains(@class, "number") and contains(@class, "combo-inner")]');
+        await clickByXPath(page, `xpath///span[contains(text(), '${accountId}')]`);
+      }
+    },
+    accountId => fetchTransactionsForAccount(page, startDate, removeSpecialCharacters(accountId), options),
+  );
 
-    accounts.push(await fetchTransactionsForAccount(page, startDate, removeSpecialCharacters(accountId), options));
+  if (accounts.length === 0 && errors.length > 0) {
+    throw errors[0];
   }
 
   return accounts;
@@ -326,11 +370,11 @@ async function navigateToLogin(page: Page): Promise<void> {
   ]);
 }
 
-async function waitForPostLogin(page: Page): Promise<void> {
+export async function waitForPostLogin(page: Page): Promise<void> {
   await Promise.race([
     waitUntilElementFound(page, 'a[title="דלג לחשבון"]', true, 60000),
     waitUntilElementFound(page, 'div.main-content', false, 60000),
-    page.waitForSelector(`xpath//div[contains(string(),"${INVALID_PASSWORD_MSG}")]`),
+    page.waitForSelector(`xpath///div[contains(string(),"${INVALID_PASSWORD_MSG}")]`),
     waitUntilElementFound(page, CHANGE_PASSWORD_MODAL_SELECTOR, true, 60000),
   ]);
 }
