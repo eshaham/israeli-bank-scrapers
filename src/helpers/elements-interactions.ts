@@ -50,12 +50,11 @@ async function fillInput(pageOrFrame: Page | Frame, inputSelector: string, input
 async function setValue(pageOrFrame: Page | Frame, inputSelector: string, inputValue: string): Promise<void> {
   await pageOrFrame.$eval(
     inputSelector,
-    (input: Element, value) => {
-      const inputElement = input;
-      // @ts-ignore
+    (input: Element, value: string) => {
+      const inputElement = input as HTMLInputElement;
       inputElement.value = value;
     },
-    [inputValue],
+    inputValue,
   );
 }
 
