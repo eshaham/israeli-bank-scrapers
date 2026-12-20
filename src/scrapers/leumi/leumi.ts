@@ -268,6 +268,10 @@ async function getSavingsAccounts(page: Page, accountId: string): Promise<Transa
   return accounts;
 }
 
+export function normalizeAccountIds(ids: (string | null | undefined)[]): string[] {
+  return ids.map(id => id?.trim() ?? '').filter(Boolean);
+}
+
 async function fetchTransactions(
   page: Page,
   startDate: Moment,
@@ -279,9 +283,10 @@ async function fetchTransactions(
   // runtime for some accounts after 1-2 seconds so we need to hang the process for a short while.
   await hangProcess(4000);
 
-  const accountsIds = (await page.evaluate(() =>
+  const rawAccountsIds = await page.evaluate(() =>
     Array.from(document.querySelectorAll('app-masked-number-combo span.display-number-li'), e => e.textContent),
-  )) as string[];
+  );
+  const accountsIds = normalizeAccountIds(rawAccountsIds);
 
   // due to a bug, the altered value might include undesired signs like & that should be removed
 
