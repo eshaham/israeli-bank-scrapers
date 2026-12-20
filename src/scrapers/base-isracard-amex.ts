@@ -260,24 +260,31 @@ function getTransactionType(txn: ScrapedTransaction) {
   return getInstallmentsInfo(txn) ? TransactionTypes.Installments : TransactionTypes.Normal;
 }
 
-function convertTransactions(
+export function convertTransactions(
   txns: ScrapedTransaction[],
   processedDate: string,
   options?: ScraperOptions,
 ): Transaction[] {
   const filteredTxns = txns.filter(
     txn =>
-      txn.dealSumType !== '1' && txn.voucherNumberRatz !== '000000000' && txn.voucherNumberRatzOutbound !== '000000000',
+      txn &&
+      txn.dealSumType !== '1' &&
+      txn.voucherNumberRatz !== '000000000' &&
+      txn.voucherNumberRatzOutbound !== '000000000',
   );
 
-  return filteredTxns.map(txn => {
+  return filteredTxns.flatMap(txn => {
     const isOutbound = txn.dealSumOutbound;
-    const txnDateStr = isOutbound ? txn.fullPurchaseDateOutbound : txn.fullPurchaseDate;
+    const txnDateStr = isOutbound
+      ? txn.fullPurchaseDateOutbound || txn.fullPurchaseDate
+      : txn.fullPurchaseDate || txn.fullPurchaseDateOutbound;
     const txnMoment = moment(txnDateStr, DATE_FORMAT);
+    if (!txnMoment.isValid()) {
+      return [];
+    }
 
-    const currentProcessedDate = txn.fullPaymentDate
-      ? moment(txn.fullPaymentDate, DATE_FORMAT).toISOString()
-      : processedDate;
+    const paymentDateMoment = txn.fullPaymentDate ? moment(txn.fullPaymentDate, DATE_FORMAT) : undefined;
+    const currentProcessedDate = paymentDateMoment?.isValid() ? paymentDateMoment.toISOString() : processedDate;
     const result: Transaction = {
       type: getTransactionType(txn),
       identifier: parseInt(isOutbound ? txn.voucherNumberRatzOutbound : txn.voucherNumberRatz, 10),
@@ -287,7 +294,9 @@ function convertTransactions(
       originalCurrency: convertCurrency(txn.currentPaymentCurrency ?? txn.currencyId),
       chargedAmount: isOutbound ? -txn.paymentSumOutbound : -txn.paymentSum,
       chargedCurrency: convertCurrency(txn.currencyId),
-      description: isOutbound ? txn.fullSupplierNameOutbound : txn.fullSupplierNameHeb,
+      description: isOutbound
+        ? txn.fullSupplierNameOutbound || txn.fullSupplierNameHeb
+        : txn.fullSupplierNameHeb || txn.fullSupplierNameOutbound,
       memo: txn.moreInfo || '',
       installments: getInstallmentsInfo(txn) || undefined,
       status: TransactionStatuses.Completed,
@@ -297,7 +306,7 @@ function convertTransactions(
       result.rawTransaction = getRawTransaction(txn);
     }
 
-    return result;
+    return [result];
   });
 }
 
@@ -591,6 +600,7 @@ class IsracardAmexBaseScraper extends BaseScraperWithBrowser<ScraperSpecificCred
         return {
           success: false,
           errorType: ScraperErrorTypes.ChangePassword,
+          errorMessage: 'Password change is required',
         };
       }
 
@@ -598,6 +608,7 @@ class IsracardAmexBaseScraper extends BaseScraperWithBrowser<ScraperSpecificCred
       return {
         success: false,
         errorType: ScraperErrorTypes.InvalidPassword,
+        errorMessage: 'Invalid username or password',
       };
     }
 
@@ -606,6 +617,7 @@ class IsracardAmexBaseScraper extends BaseScraperWithBrowser<ScraperSpecificCred
       return {
         success: false,
         errorType: ScraperErrorTypes.ChangePassword,
+        errorMessage: 'Password change is required',
       };
     }
 
@@ -613,6 +625,7 @@ class IsracardAmexBaseScraper extends BaseScraperWithBrowser<ScraperSpecificCred
     return {
       success: false,
       errorType: ScraperErrorTypes.InvalidPassword,
+      errorMessage: 'Invalid username or password',
     };
   }
 
