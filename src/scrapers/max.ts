@@ -140,14 +140,18 @@ interface FetchCategoryResult {
   }>;
 }
 
-async function loadHomePageData(page: Page): Promise<Map<string, HomePageCard>> {
+export async function loadHomePageData(page: Page): Promise<Map<string, HomePageCard>> {
   debug('Loading home page data for card balances');
-  const res = await fetchGetWithinPage<HomePageDataResult>(page, HOME_PAGE_DATA_URL);
   const cardMap = new Map<string, HomePageCard>();
-  if (res?.Result?.UserCards?.Cards) {
-    for (const card of res.Result.UserCards.Cards) {
-      cardMap.set(card.Last4Digits, card);
+  try {
+    const res = await fetchGetWithinPage<HomePageDataResult>(page, HOME_PAGE_DATA_URL);
+    if (res?.Result?.UserCards?.Cards) {
+      for (const card of res.Result.UserCards.Cards) {
+        cardMap.set(card.Last4Digits, card);
+      }
     }
+  } catch (error) {
+    debug('Failed to load home page data, continuing without card balances: %s', error);
   }
   return cardMap;
 }
@@ -163,12 +167,19 @@ function getCardBalanceDate(card: HomePageCard): string | undefined {
   return shekelEntry ? shekelEntry.Date : undefined;
 }
 
-async function loadCategories(page: Page) {
+export async function loadCategories(page: Page) {
   debug('Loading categories');
-  const res = await fetchGetWithinPage<FetchCategoryResult>(page, `${BASE_API_ACTIONS_URL}/api/contents/getCategories`);
-  if (res && Array.isArray(res.result)) {
-    debug(`${res.result.length} categories loaded`);
-    res.result?.forEach(({ id, name }) => categories.set(id, name));
+  try {
+    const res = await fetchGetWithinPage<FetchCategoryResult>(
+      page,
+      `${BASE_API_ACTIONS_URL}/api/contents/getCategories`,
+    );
+    if (res && Array.isArray(res.result)) {
+      debug(`${res.result.length} categories loaded`);
+      res.result?.forEach(({ id, name }) => categories.set(id, name));
+    }
+  } catch (error) {
+    debug('Failed to load categories, continuing without category names: %s', error);
   }
 }
 
