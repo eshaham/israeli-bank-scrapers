@@ -395,7 +395,7 @@ export function convertParsedDataToTransactions(
       chargedAmount,
       chargedCurrency: !isPending(transaction) ? transaction.debCrdCurrencySymbol : undefined,
       description: transaction.merchantName,
-      memo: transaction.transTypeCommentDetails.toString(),
+      memo: transaction.transTypeCommentDetails?.toString() ?? '',
       category: transaction.branchCodeDesc,
     };
 

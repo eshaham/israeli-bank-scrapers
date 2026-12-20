@@ -39,4 +39,49 @@ describe('Visa Cal convertParsedDataToTransactions', () => {
 
     expect(result).toEqual([]);
   });
+
+  test('maps a completed transaction without transTypeCommentDetails', () => {
+    const result = convertParsedDataToTransactions(
+      [
+        {
+          result: {
+            bankAccounts: [
+              {
+                debitDates: [
+                  {
+                    transactions: [
+                      {
+                        trnTypeCode: '5',
+                        trnPurchaseDate: '2026-01-01T00:00:00Z',
+                        trnAmt: 100,
+                        amtBeforeConvAndIndex: 100,
+                        trnCurrencySymbol: 'ILS',
+                        debCrdCurrencySymbol: 'ILS',
+                        debCrdDate: '2026-01-05T00:00:00Z',
+                        merchantName: 'Shop',
+                        branchCodeDesc: 'Food',
+                        trnIntId: 'id-1',
+                      },
+                    ],
+                  },
+                ],
+                immidiateDebits: { debitDays: [] },
+              },
+            ],
+          },
+        } as any,
+      ],
+      null,
+    );
+
+    expect(result).toHaveLength(1);
+    expect(result[0]).toMatchObject({
+      identifier: 'id-1',
+      status: 'completed',
+      chargedAmount: -100,
+      originalAmount: -100,
+      description: 'Shop',
+      memo: '',
+    });
+  });
 });
