@@ -446,7 +446,13 @@ class VisaCalScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> 
     if (!initData) {
       throw new Error('could not find "init" data in session storage');
     }
-    return initData?.result.cards.map(({ cardUniqueId, last4Digits }) => ({ cardUniqueId, last4Digits }));
+
+    const cards = initData?.result?.cards;
+    if (!Array.isArray(cards)) {
+      throw new Error('could not find cards in "init" data');
+    }
+
+    return cards.filter(Boolean).map(({ cardUniqueId, last4Digits }) => ({ cardUniqueId, last4Digits }));
   }
 
   async getAuthorizationHeader() {
