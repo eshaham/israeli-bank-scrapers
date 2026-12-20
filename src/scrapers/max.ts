@@ -309,7 +309,7 @@ export async function fetchTransactionsForMonth(page: Page, monthMoment: Moment,
 
   (data.result.transactions ?? [])
     // Filter out non-transactions without a plan type, e.g. summary rows
-    .filter(transaction => !!transaction?.planName)
+    .filter(transaction => !!transaction?.planName && !!transaction.purchaseDate)
     .forEach((transaction: ScrapedTransaction) => {
       if (!transactionsByAccount[transaction.shortCardNumber]) {
         transactionsByAccount[transaction.shortCardNumber] = [];
