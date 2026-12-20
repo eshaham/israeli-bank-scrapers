@@ -36,4 +36,14 @@ describe('parseAmount', () => {
     expect(parseAmount(null)).toBeNaN();
     expect(parseAmount(undefined)).toBeNaN();
   });
+
+  test.each<[number, number]>([
+    [0, 0],
+    [-5, -5],
+    [1234.56, 1234.56],
+    [Number.NaN, Number.NaN],
+    [Number.POSITIVE_INFINITY, Number.NaN],
+  ])('accepts numeric input %j', (input, expected) => {
+    expect(parseAmount(input)).toBe(expected);
+  });
 });

@@ -9,7 +9,10 @@ const UNSIGNED_AMOUNT_REGEX = /^\d*\.?\d+$/;
  * `parseFloat('1,234,567.89')` stops at the second comma and returns 1234,
  * `parseFloat(' - 1,234.56')` returns NaN, and unary `+` on a formatted balance returns NaN.
  */
-export function parseAmount(amount: string | null | undefined): number {
+export function parseAmount(amount: string | number | null | undefined): number {
+  if (typeof amount === 'number') {
+    return Number.isFinite(amount) ? amount : Number.NaN;
+  }
   if (!amount) {
     return Number.NaN;
   }
