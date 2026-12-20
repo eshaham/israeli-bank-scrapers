@@ -263,7 +263,10 @@ export function getMemo({
 
 export function mapTransaction(rawTransaction: ScrapedTransaction, options?: ScraperOptions): Transaction {
   const isPending = !rawTransaction.paymentDate;
-  const processedDate = moment(isPending ? rawTransaction.purchaseDate : rawTransaction.paymentDate).toISOString();
+  const paymentDateMoment = rawTransaction.paymentDate ? moment(rawTransaction.paymentDate) : undefined;
+  const processedDate = paymentDateMoment?.isValid()
+    ? paymentDateMoment.toISOString()
+    : moment(rawTransaction.purchaseDate).toISOString();
   const status = isPending ? TransactionStatuses.Pending : TransactionStatuses.Completed;
 
   const installments = getInstallmentsInfo(rawTransaction.comments);

@@ -37,4 +37,11 @@ describe('Max mapTransaction', () => {
     expect(txn.date).toBe('2026-01-01T10:00:00.000Z');
     expect(txn.processedDate).toBe('2026-01-03T00:00:00.000Z');
   });
+
+  test('falls back to purchaseDate when paymentDate is invalid', () => {
+    const txn = mapTransaction(scrapedTransaction({ paymentDate: 'not-a-date' }));
+
+    expect(txn.status).toBe(TransactionStatuses.Completed);
+    expect(txn.processedDate).toBe('2026-01-01T10:00:00.000Z');
+  });
 });
