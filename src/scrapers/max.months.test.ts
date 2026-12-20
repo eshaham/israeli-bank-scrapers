@@ -19,4 +19,13 @@ describe('Max fetchTransactionsForMonth', () => {
 
     await expect(fetchTransactionsForMonth(page as any, moment('2026-01-15'))).resolves.toEqual({});
   });
+
+  test('skips null transaction entries instead of throwing', async () => {
+    const page = {
+      evaluate: jest.fn().mockResolvedValue([JSON.stringify({ result: { transactions: [null] } }), 200]),
+      url: jest.fn().mockReturnValue('https://onlinelcapi.max.co.il/test'),
+    };
+
+    await expect(fetchTransactionsForMonth(page as any, moment('2026-01-15'))).resolves.toEqual({});
+  });
 });
