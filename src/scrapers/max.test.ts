@@ -1,7 +1,8 @@
-import MaxScraper, { getMemo } from './max';
+import MaxScraper, { getMemo, mapTransaction, type ScrapedTransaction } from './max';
 import { maybeTestCompanyAPI, extendAsyncTimeout, getTestsConfig, exportTransactions } from '../tests/tests-utils';
 import { CompanyTypes, SCRAPERS } from '../definitions';
 import { LoginResults } from './base-scraper-with-browser';
+import { TransactionStatuses } from '../transactions';
 
 const COMPANY_ID = 'max'; // TODO this property should be hard-coded in the provider
 const testsConfig = getTestsConfig();
@@ -74,6 +75,95 @@ describe('Max scraper', () => {
     expect(result.success).toBeTruthy();
 
     exportTransactions(COMPANY_ID, result.accounts || []);
+  });
+});
+
+describe('Max transaction identifiers', () => {
+  const transaction: ScrapedTransaction = {
+    shortCardNumber: '1234',
+    purchaseDate: '2026-01-01',
+    paymentDate: null,
+    actualPaymentAmount: '20',
+    paymentCurrency: 376,
+    originalCurrency: 'ILS',
+    originalAmount: 20,
+    planName: 'רגילה',
+    planTypeId: 5,
+    comments: '',
+    merchantName: 'Test merchant',
+    categoryId: 1,
+  };
+
+  test.each(['uid', 'authorizationNumber'] as const)(
+    'distinguishes otherwise identical pending transactions using %s',
+    field => {
+      const rawTransactions = ['123', '456'].map(identifier => ({
+        ...transaction,
+        ...(field === 'uid' ? { uid: identifier } : { dealData: { authorizationNumber: identifier } }),
+      }));
+      const mapped = rawTransactions.map(raw => mapTransaction(raw));
+
+      expect(mapped.map(txn => txn.identifier)).toEqual(['123', '456']);
+      expect(mapped.map(txn => txn.status)).toEqual([TransactionStatuses.Pending, TransactionStatuses.Pending]);
+    },
+  );
+
+  test.each([
+    { uid: '123', dealData: { authorizationNumber: '456' } },
+    { uid: '000', dealData: { authorizationNumber: '123' } },
+    { uid: 123, dealData: { authorizationNumber: 456 } },
+    { uid: 0, dealData: { authorizationNumber: 123 } },
+  ])('keeps the identifier when a pending transaction settles: %o', identity => {
+    const pending = mapTransaction({ ...transaction, ...identity });
+    const settled = mapTransaction({
+      ...transaction,
+      ...identity,
+      uid: String(identity.uid),
+      paymentDate: '2026-02-01',
+      dealData: { authorizationNumber: String(identity.dealData.authorizationNumber), arn: 'settled-arn' },
+    });
+
+    expect(pending.identifier).toBe('123');
+    expect(settled.identifier).toBe(pending.identifier);
+    expect(settled.status).toBe(TransactionStatuses.Completed);
+  });
+
+  test.each<[Partial<ScrapedTransaction>, string | undefined]>([
+    [{ uid: '123', dealData: { authorizationNumber: '456', arn: '789' } }, '123'],
+    [{ uid: 123, dealData: { authorizationNumber: 456, arn: '789' } }, '123'],
+    [{ uid: '', dealData: { authorizationNumber: '00456', arn: '789' } }, '00456'],
+    [{ uid: 0, dealData: { authorizationNumber: 456, arn: '789' } }, '456'],
+    [{ uid: '000', dealData: { authorizationNumber: '456', arn: '789' } }, '456'],
+    [{ uid: ' 000 ', dealData: { authorizationNumber: ' 00456 ', arn: '789' } }, '00456'],
+    [{ uid: null, dealData: { authorizationNumber: null, arn: '789' } }, '789'],
+    [{ uid: ' ', dealData: { authorizationNumber: '', arn: '789' } }, '789'],
+    [{ dealData: { authorizationNumber: '000', arn: '789' } }, '789'],
+    [{ dealData: { authorizationNumber: 0, arn: '789' } }, '789'],
+    [{ dealData: { arn: '789' } }, '789'],
+    [{}, undefined],
+    [{ dealData: { arn: '' } }, undefined],
+    [{ dealData: { arn: 0 } }, undefined],
+    [{ uid: '000', dealData: { authorizationNumber: '', arn: '000' } }, undefined],
+  ])('uses the first non-placeholder identifier for %o', (identity, expected) => {
+    expect(mapTransaction({ ...transaction, ...identity }).identifier).toBe(expected);
+  });
+
+  test.each<[Partial<ScrapedTransaction>, string]>([
+    [{ uid: '123', dealData: { authorizationNumber: '456', arn: '789' } }, '123'],
+    [{ dealData: { authorizationNumber: '456', arn: '789' } }, '456'],
+    [{ dealData: { arn: '789' } }, '789'],
+    [{}, 'undefined'],
+  ])('preserves installment suffixes for %o', (identity, expected) => {
+    const installments = [1, 2].map(number =>
+      mapTransaction({
+        ...transaction,
+        ...identity,
+        planName: 'תשלומים',
+        comments: `תשלום ${number} מתוך 3`,
+      }),
+    );
+
+    expect(installments.map(txn => txn.identifier)).toEqual([`${expected}_1`, `${expected}_2`]);
   });
 });
 

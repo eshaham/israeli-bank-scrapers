@@ -18,7 +18,8 @@ const debug = getDebug('max');
 
 export interface ScrapedTransaction {
   shortCardNumber: string;
-  paymentDate?: string;
+  uid?: string | number | null;
+  paymentDate?: string | null;
   purchaseDate: string;
   actualPaymentAmount: string;
   paymentCurrency: number | null;
@@ -34,7 +35,8 @@ export interface ScrapedTransaction {
   promotionClub?: string | null;
   promotionAmount?: number | null;
   dealData?: {
-    arn: string;
+    authorizationNumber?: string | number | null;
+    arn?: string | number;
   };
 }
 
@@ -261,15 +263,20 @@ export function getMemo({
   return promotion ? [memo, promotion].filter(Boolean).join(' | ') : memo;
 }
 
-function mapTransaction(rawTransaction: ScrapedTransaction, options?: ScraperOptions): Transaction {
+export function mapTransaction(rawTransaction: ScrapedTransaction, options?: ScraperOptions): Transaction {
   const isPending = rawTransaction.paymentDate === null;
   const processedDate = moment(isPending ? rawTransaction.purchaseDate : rawTransaction.paymentDate).toISOString();
   const status = isPending ? TransactionStatuses.Pending : TransactionStatuses.Completed;
 
   const installments = getInstallmentsInfo(rawTransaction.comments);
-  const identifier = installments
-    ? `${rawTransaction.dealData?.arn}_${installments.number}`
-    : rawTransaction.dealData?.arn;
+  const baseIdentifier = [
+    rawTransaction.uid,
+    rawTransaction.dealData?.authorizationNumber,
+    rawTransaction.dealData?.arn,
+  ]
+    .map(value => (typeof value === 'string' || typeof value === 'number' ? String(value).trim() : ''))
+    .find(value => value !== '' && !/^0+$/.test(value));
+  const identifier = installments ? `${baseIdentifier}_${installments.number}` : baseIdentifier;
 
   const result: Transaction = {
     type: getTransactionType(rawTransaction.planName, rawTransaction.planTypeId),

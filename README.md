@@ -364,6 +364,8 @@ const credentials = {
 ```
 This scraper supports fetching transaction from up to one year.
 
+Transaction identifiers prefer the transaction UID, then authorization number, then ARN, and finally the existing fallback. Empty and zero-only values are ignored, and installment suffixes are preserved. Identifiers previously based on ARN will change when a UID or authorization number is available.
+
 ## Isracard scraper
 This scraper expects the following credentials object:
 ```node
