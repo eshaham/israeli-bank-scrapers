@@ -1,5 +1,6 @@
 import moment from 'moment';
 import { type HTTPRequest, type Frame, type Page } from 'puppeteer';
+import { maskBrowserAutomation } from '../helpers/browser';
 import { getDebug } from '../helpers/debug';
 import { clickButton, elementPresentOnPage, pageEval, waitUntilElementFound } from '../helpers/elements-interactions';
 import { fetchPostWithinPage } from '../helpers/fetch';
@@ -307,6 +308,17 @@ class VisaCalScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> 
 
   private authRequestPromise: Promise<HTTPRequest | undefined> | undefined;
 
+  // Populated in initialize() from the real browser instance, so loginOptions.userAgent keeps
+  // the fingerprint maskBrowserAutomation set on the page itself instead of overwriting it.
+  private userAgent = '';
+
+  async initialize() {
+    await super.initialize();
+    debug('mask automation fingerprint before navigating to the login page');
+    await maskBrowserAutomation(this.page);
+    this.userAgent = await this.page.evaluate(() => navigator.userAgent);
+  }
+
   openLoginPopup = async () => {
     debug('open login popup, wait until login button available');
     await waitUntilElementFound(this.page, '#ccLoginDesktopBtn', true);
@@ -400,8 +412,7 @@ class VisaCalScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> 
           throw e;
         }
       },
-      userAgent:
-        'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/78.0.3904.108 Safari/537.36',
+      userAgent: this.userAgent,
     };
   }
 

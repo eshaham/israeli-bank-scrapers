@@ -19,7 +19,7 @@ import {
 import { BaseScraperWithBrowser } from './base-scraper-with-browser';
 import { ScraperErrorTypes } from './errors';
 import { type ScraperOptions, type ScraperScrapingResult } from './interface';
-import { interceptionPriorities, maskHeadlessUserAgent } from '../helpers/browser';
+import { interceptionPriorities, maskBrowserAutomation } from '../helpers/browser';
 
 const COUNTRY_CODE = '212';
 const ID_TYPE = '1';
@@ -401,7 +401,11 @@ class IsracardAmexBaseScraper extends BaseScraperWithBrowser<ScraperSpecificCred
       }
     });
 
-    await maskHeadlessUserAgent(this.page);
+    await maskBrowserAutomation(this.page);
+
+    // The base scraper disables the page cache, but Isracard's bot protection answers 403 to the login
+    // page when the cache is disabled.
+    await this.page.setCacheEnabled(true);
 
     await this.navigateTo(`${this.baseUrl}/personalarea/Login`);
 
