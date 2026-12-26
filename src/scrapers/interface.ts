@@ -43,7 +43,8 @@ export type OptInFeatures =
   | 'mizrahi:pendingIfTodayTransaction'
   | 'mizrahi:compositeTransactionIdentifier'
   | 'beinleumi-group:compositeTransactionIdentifier'
-  | 'max:websiteLoginFallback';
+  | 'max:websiteLoginFallback'
+  | 'max:stableTransactionIdentifier';
 
 export interface FutureDebit {
   amount: number;

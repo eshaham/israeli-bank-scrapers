@@ -34,8 +34,10 @@ export interface ScrapedTransaction {
   fundsTransferReceiverOrTransfer?: string;
   promotionClub?: string | null;
   promotionAmount?: number | null;
+  uid?: string | number | null;
   dealData?: {
-    arn: string;
+    arn?: string;
+    authorizationNumber?: string | number | null;
   };
 }
 
@@ -281,6 +283,21 @@ export function getMemo({
   return promotion ? [memo, promotion].filter(Boolean).join(' | ') : memo;
 }
 
+function getStableIdentifierValue(value: unknown): string | number | undefined {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) && value !== 0 ? value : undefined;
+  }
+  if (typeof value !== 'string') {
+    return undefined;
+  }
+  const trimmed = value.trim();
+  const normalized = trimmed.replace(/[\s.-]/g, '');
+  if (!normalized || /^0+$/.test(normalized)) {
+    return undefined;
+  }
+  return trimmed;
+}
+
 export function mapTransaction(rawTransaction: ScrapedTransaction, options?: ScraperOptions): Transaction {
   const isPending = !rawTransaction.paymentDate;
   const paymentDateMoment = safeMoment(rawTransaction.paymentDate);
@@ -289,9 +306,20 @@ export function mapTransaction(rawTransaction: ScrapedTransaction, options?: Scr
   const status = isPending ? TransactionStatuses.Pending : TransactionStatuses.Completed;
 
   const installments = getInstallmentsInfo(rawTransaction.comments);
-  const identifier = installments
-    ? `${rawTransaction.dealData?.arn}_${installments.number}`
-    : rawTransaction.dealData?.arn;
+  const useStableIdentifier = options?.optInFeatures?.includes('max:stableTransactionIdentifier');
+  const legacyIdentifier = rawTransaction.dealData?.arn;
+  const identifierBase = useStableIdentifier
+    ? (getStableIdentifierValue(rawTransaction.uid) ??
+      getStableIdentifierValue(rawTransaction.dealData?.authorizationNumber) ??
+      getStableIdentifierValue(legacyIdentifier))
+    : legacyIdentifier;
+  let identifier: string | number | undefined;
+  if (installments) {
+    identifier =
+      useStableIdentifier && identifierBase === undefined ? undefined : `${identifierBase}_${installments.number}`;
+  } else {
+    identifier = identifierBase;
+  }
 
   const result: Transaction = {
     type: getTransactionType(rawTransaction.planName, rawTransaction.planTypeId),
