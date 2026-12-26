@@ -38,6 +38,7 @@ export type ScraperCredentials = CompanyCredentials[keyof CompanyCredentials];
 
 export type OptInFeatures =
   | 'isracard-amex:skipAdditionalTransactionInformation'
+  | 'isracard-amex:bitTransferRecipientMemo'
   | 'mizrahi:pendingIfNoIdentifier'
   | 'mizrahi:pendingIfHasGenericDescription'
   | 'mizrahi:pendingIfTodayTransaction'

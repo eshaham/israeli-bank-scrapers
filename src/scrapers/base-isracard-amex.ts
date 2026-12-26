@@ -111,7 +111,10 @@ interface ScrapedTransactionData {
     Status: string;
   };
   PirteyIska_204Bean?: {
-    sector: string;
+    sector?: string | null;
+    supplierName?: string | null;
+    motavName?: string | null;
+    reasonOfTransaction?: string | null;
   };
 
   CardsTransactionsListBean?: Record<
@@ -407,12 +410,29 @@ async function fetchCardBalances(page: Page, cardListPageUrl: string): Promise<M
   }
 }
 
+function getBitTransferRecipient(
+  bean: NonNullable<ScrapedTransactionData['PirteyIska_204Bean']>,
+  transaction: Transaction,
+): string | undefined {
+  const recipient = bean.motavName?.trim();
+  if (!recipient) {
+    return undefined;
+  }
+
+  const isBitTransfer = [bean.supplierName, bean.sector, transaction.description].some(value => {
+    const text = value?.trim() ?? '';
+    return /\bbit\b/i.test(text) || /(^|\s)[במ]?ביט(\s|$)/.test(text);
+  });
+  return isBitTransfer ? recipient : undefined;
+}
+
 export async function getExtraScrapTransaction(
   page: Page,
   options: CompanyServiceOptions,
   month: Moment,
   accountIndex: number,
   transaction: Transaction,
+  scraperOptions?: Pick<ScraperOptions, 'optInFeatures'>,
 ): Promise<Transaction> {
   const url = new URL(options.servicesUrl);
   url.searchParams.set('reqName', 'PirteyIska_204');
@@ -427,10 +447,15 @@ export async function getExtraScrapTransaction(
       return transaction;
     }
 
-    const rawCategory = data.PirteyIska_204Bean?.sector ?? '';
+    const bean = data.PirteyIska_204Bean;
+    const rawCategory = bean?.sector ?? '';
+    const includeBitRecipient = scraperOptions?.optInFeatures?.includes('isracard-amex:bitTransferRecipientMemo');
+    const recipient = includeBitRecipient && bean ? getBitTransferRecipient(bean, transaction) : undefined;
+    const memo = recipient && !transaction.memo?.trim() ? recipient : transaction.memo;
     return {
       ...transaction,
       category: rawCategory.trim(),
+      memo,
       rawTransaction: getRawTransaction(data, transaction),
     };
   } catch (error) {
@@ -445,6 +470,7 @@ async function getExtraScrapAccount(
   options: CompanyServiceOptions,
   accountMap: ScrapedAccountsWithIndex,
   month: Moment,
+  scraperOptions?: Pick<ScraperOptions, 'optInFeatures'>,
 ): Promise<ScrapedAccountsWithIndex> {
   const accounts: ScrapedAccountsWithIndex[string][] = [];
   for (const account of Object.values(accountMap)) {
@@ -458,7 +484,7 @@ async function getExtraScrapAccount(
         `processing chunk of ${txnsChunk.length} transactions for account ${maskIdentifier(account.accountNumber)}`,
       );
       const updatedTxns = await Promise.all(
-        txnsChunk.map(t => getExtraScrapTransaction(page, options, month, account.index, t)),
+        txnsChunk.map(t => getExtraScrapTransaction(page, options, month, account.index, t, scraperOptions)),
       );
       await sleep(RATE_LIMIT.SLEEP_BETWEEN);
       txns.push(...updatedTxns);
@@ -482,7 +508,9 @@ async function getAdditionalTransactionInformation(
   ) {
     return accountsWithIndex;
   }
-  return runSerial(accountsWithIndex.map((a, i) => () => getExtraScrapAccount(page, options, a, allMonths[i])));
+  return runSerial(
+    accountsWithIndex.map((a, i) => () => getExtraScrapAccount(page, options, a, allMonths[i], scraperOptions)),
+  );
 }
 
 export async function fetchAllTransactions(
