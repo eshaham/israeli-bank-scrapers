@@ -122,6 +122,18 @@ describe('node fetch helpers', () => {
     await expect(request).rejects.toThrow('Request to https://api.test/resource timed out after 10ms');
   });
 
+  test('rethrows non-timeout response body errors unchanged', async () => {
+    const bodyError = new Error('socket hang up');
+    fetchMock.mockResolvedValue({
+      ok: true,
+      status: 200,
+      url: 'https://api.test/resource',
+      text: jest.fn().mockRejectedValue(bodyError),
+    } as unknown as Response);
+
+    await expect(fetchGet('https://api.test/resource', {})).rejects.toBe(bodyError);
+  });
+
   test('maps an abort to TimeoutError', async () => {
     const abortError = new Error('This operation was aborted');
     abortError.name = 'AbortError';

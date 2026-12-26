@@ -94,6 +94,46 @@ describe('within-page fetch request hardening', () => {
     },
   );
 
+  test('returns a null body for browser-side 204 responses', async () => {
+    const originalFetch = global.fetch;
+    global.fetch = jest.fn().mockResolvedValue({ status: 204 }) as typeof fetch;
+
+    try {
+      await expect(
+        fetchWithinPageRequest({ url: 'https://api.test/empty', method: 'GET', timeout: 0 }),
+      ).resolves.toEqual([null, 204]);
+    } finally {
+      global.fetch = originalFetch;
+    }
+  });
+
+  test('wraps browser-side GET failures with the request url', async () => {
+    const originalFetch = global.fetch;
+    global.fetch = jest.fn().mockRejectedValue(new Error('net::ERR_FAILED')) as typeof fetch;
+
+    try {
+      await expect(fetchWithinPageRequest({ url: 'https://api.test/get', method: 'GET', timeout: 0 })).rejects.toThrow(
+        'fetchGetWithinPage error: net::ERR_FAILED',
+      );
+    } finally {
+      global.fetch = originalFetch;
+    }
+  });
+
+  test('rethrows browser-side POST failures unchanged', async () => {
+    const originalFetch = global.fetch;
+    const networkError = new Error('net::ERR_FAILED');
+    global.fetch = jest.fn().mockRejectedValue(networkError) as typeof fetch;
+
+    try {
+      await expect(fetchWithinPageRequest({ url: 'https://api.test/post', method: 'POST', timeout: 0 })).rejects.toBe(
+        networkError,
+      );
+    } finally {
+      global.fetch = originalFetch;
+    }
+  });
+
   test('fetchWithinPageRequest times out browser-side requests', async () => {
     const originalFetch = global.fetch;
     global.fetch = jest.fn(
