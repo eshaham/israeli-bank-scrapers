@@ -76,6 +76,14 @@ describe('Max stable transaction identifiers opt-in', () => {
     expect(otherPending.identifier).toBe('uid-2');
   });
 
+  test('normalizes numeric and string identifier values to the same string', () => {
+    const pending = mapTransaction(scrapedTransaction({ paymentDate: undefined, uid: 123 }), options);
+    const completed = mapTransaction(scrapedTransaction({ uid: '123' }), options);
+
+    expect(pending.identifier).toBe('123');
+    expect(completed.identifier).toBe('123');
+  });
+
   test('falls back to the authorization number, then ARN, while ignoring placeholders', () => {
     expect(
       mapTransaction(

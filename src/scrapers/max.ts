@@ -283,9 +283,9 @@ export function getMemo({
   return promotion ? [memo, promotion].filter(Boolean).join(' | ') : memo;
 }
 
-function getStableIdentifierValue(value: unknown): string | number | undefined {
+function getStableIdentifierValue(value: unknown): string | undefined {
   if (typeof value === 'number') {
-    return Number.isFinite(value) && value !== 0 ? value : undefined;
+    return Number.isFinite(value) && value !== 0 ? String(value) : undefined;
   }
   if (typeof value !== 'string') {
     return undefined;
