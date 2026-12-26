@@ -46,6 +46,30 @@ describe('scrapeAccounts', () => {
     expect(result.errors).toEqual(['#3: failed']);
   });
 
+  test('waits between sequential items when a delay is configured', async () => {
+    jest.useFakeTimers();
+    try {
+      const calls: number[] = [];
+      const promise = scrapeAccounts(
+        [1, 2, 3],
+        item => {
+          calls.push(item);
+          return Promise.resolve(item);
+        },
+        { delayBetweenItemsMs: 100 },
+      );
+
+      expect(calls).toEqual([1]);
+      await jest.advanceTimersByTimeAsync(100);
+      expect(calls).toEqual([1, 2]);
+      await jest.advanceTimersByTimeAsync(100);
+      await expect(promise).resolves.toEqual({ accounts: [1, 2, 3], errors: [] });
+      expect(calls).toEqual([1, 2, 3]);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   test('describeError flattens AggregateError messages', () => {
     const aggregate = new AggregateError([new Error('first'), 'second'], 'aggregate');
     expect(describeError(aggregate)).toBe('first; second');

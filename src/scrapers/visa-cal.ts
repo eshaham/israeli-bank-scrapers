@@ -44,6 +44,7 @@ const ChangePasswordMessage = 'להחליף סיסמה';
 const ChangePasswordSubtitle = 'הגיע הזמן לסיסמה חדשה';
 const ChangePasswordUrl = '/change-password';
 const PasswordLoginTabSelector = '[role="tab"][alt="כניסה עם שם משתמש"], #regular-login';
+const CARD_FETCH_DELAY_MS = 300;
 
 const debug = getDebug('visa-cal');
 
@@ -934,7 +935,12 @@ class VisaCalScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> 
     const { accounts, errors } = await scrapeAccounts(
       cards,
       card => this.fetchCardData(card, startMoment, startDate, futureMonthsToScrape, Authorization, xSiteId),
-      { parallel: true, debugName: 'visa-cal', label: card => card.last4Digits },
+      {
+        debugName: 'visa-cal',
+        label: card => card.last4Digits,
+        // CAL's edge rejects bursts of parallel card requests (HTTP 400 "Request Rejected").
+        delayBetweenItemsMs: CARD_FETCH_DELAY_MS,
+      },
     );
     if (accounts.length === 0 && errors.length > 0) {
       throw new Error(errors[0]);

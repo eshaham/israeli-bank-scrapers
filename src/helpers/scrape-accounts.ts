@@ -1,4 +1,5 @@
 import { getDebug } from './debug';
+import { sleep } from './waiting';
 
 const debug = getDebug('scrape-accounts');
 
@@ -6,6 +7,7 @@ export type ScrapeAccountsOptions<TItem> = {
   debugName?: string;
   label?: (item: TItem, index: number) => string;
   parallel?: boolean;
+  delayBetweenItemsMs?: number;
 };
 
 export type ScrapeAccountsResult<TAccount> = {
@@ -40,7 +42,7 @@ export async function scrapeAccounts<TItem, TAccount>(
   scrapeItem: (item: TItem, index: number) => Promise<TAccount | TAccount[] | null | undefined>,
   options: ScrapeAccountsOptions<TItem> = {},
 ): Promise<ScrapeAccountsResult<TAccount>> {
-  const { debugName = 'scrape-accounts', label, parallel = false } = options;
+  const { debugName = 'scrape-accounts', label, parallel = false, delayBetweenItemsMs = 0 } = options;
   const itemLabel = (item: TItem, index: number) => (label ? label(item, index) : `#${index + 1}`);
   const accounts: TAccount[] = [];
   const errors: string[] = [];
@@ -61,6 +63,9 @@ export async function scrapeAccounts<TItem, TAccount>(
   }
 
   for (let index = 0; index < items.length; index += 1) {
+    if (index > 0 && delayBetweenItemsMs > 0) {
+      await sleep(delayBetweenItemsMs);
+    }
     const item = items[index];
     try {
       appendResult(accounts, await scrapeItem(item, index));
