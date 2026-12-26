@@ -133,7 +133,11 @@ describe('BaseScraperWithBrowser.login', () => {
 
     const result = await scraper.login(credentials);
 
-    expect(result).toEqual({ success: false, errorType: ScraperErrorTypes.ChangePassword });
+    expect(result).toEqual({
+      success: false,
+      errorType: ScraperErrorTypes.ChangePassword,
+      errorMessage: 'Password change is required',
+    });
   });
 
   test('maps an unknown result to a general error', async () => {
@@ -201,12 +205,14 @@ describe('BaseScraperWithBrowser.login', () => {
     await expect(scraper.login(credentials)).resolves.toEqual({
       success: false,
       errorType: ScraperErrorTypes.General,
+      errorMessage: 'Missing credentials or browser page',
     });
 
     const { scraper: initialized } = createScraper();
     await expect(initialized.login(undefined as unknown as Credentials)).resolves.toEqual({
       success: false,
       errorType: ScraperErrorTypes.General,
+      errorMessage: 'Missing credentials or browser page',
     });
   });
 

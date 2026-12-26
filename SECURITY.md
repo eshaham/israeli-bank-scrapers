@@ -24,6 +24,9 @@ screenshots in a report. Use synthetic data and redact logs before attaching the
 
 ## Scope
 
+The full threat model, assets, trust boundaries, and required controls are documented in
+[SECURITY-THREAT-MODEL.md](./SECURITY-THREAT-MODEL.md).
+
 Reports about the following are in scope:
 
 - credential, OTP, or session-token disclosure,

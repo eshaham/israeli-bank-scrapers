@@ -31,6 +31,40 @@ ilMoment.HTML5_FMT = moment.HTML5_FMT;
 export { ilMoment };
 export type { Moment };
 
+/**
+ * Parse a date only when it is present and valid, otherwise return undefined.
+ * Useful to filter malformed scraper rows without emitting `null` dates.
+ */
+export function safeMoment(
+  input: MomentInput | null | undefined,
+  format?: MomentFormatSpecification,
+  strict?: boolean,
+): Moment | undefined {
+  if (input === null || input === undefined || input === '') {
+    return undefined;
+  }
+  const parsed =
+    format === undefined
+      ? typeof input === 'string'
+        ? ilMoment(input, moment.ISO_8601, true)
+        : ilMoment(input)
+      : ilMoment(input, format, strict ?? false);
+  return parsed.isValid() ? parsed : undefined;
+}
+
+/**
+ * Parse a primary date, fall back to a secondary date when the primary is missing/invalid,
+ * and return an ISO string only for a valid result.
+ */
+export function parseDateOrFallback(
+  value: MomentInput | null | undefined,
+  format?: MomentFormatSpecification,
+  fallback?: MomentInput | null,
+): string | undefined {
+  const parsed = safeMoment(value, format) ?? safeMoment(fallback, format);
+  return parsed?.toISOString();
+}
+
 export default function getAllMonthMoments(startMoment: Moment | string, futureMonths?: number) {
   let monthMoment = ilMoment(startMoment).startOf('month');
 

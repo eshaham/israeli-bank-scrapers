@@ -1,0 +1,62 @@
+name: Real-account canary report
+description: Report the result of a real-account run for one bank or credit card company
+title: 'canary: '
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this form instead of the bug report when the issue only reproduces with real credentials.
+        **Do not include credentials, OTP codes, tokens, account numbers, card digits, balances, or
+        unredacted screenshots or logs.** Replace every value with a synthetic equivalent.
+  - type: input
+    id: company
+    attributes:
+      label: Company
+      description: The scraper or company this run covers.
+      placeholder: hapoalim / leumi / visaCal / oneZero
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Package version or commit
+      description: The published version, or the commit SHA when testing a branch.
+      placeholder: 1.0.4 or 7e6ab72
+    validations:
+      required: true
+  - type: dropdown
+    id: result
+    attributes:
+      label: Result
+      options:
+        - Passed
+        - Failed
+        - Partial (some accounts or flows failed)
+    validations:
+      required: true
+  - type: input
+    id: date
+    attributes:
+      label: Run date
+      description: The date the run was executed.
+      placeholder: 2026-12-18
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Sanitized details
+      description: |
+        Describe the failing step (login, OTP, fetch, parse) and the error type. Paste only redacted
+        messages: replace ids, emails, phone numbers, card digits, amounts, and account numbers.
+    validations:
+      required: true
+  - type: checkboxes
+    id: confirmation
+    attributes:
+      label: Data confirmation
+      options:
+        - label: I removed every credential, OTP, token, account number, card digit, balance, and personal value.
+          required: true
+        - label: I did not attach unredacted screenshots, traces, HAR files, or raw API responses.
+          required: true

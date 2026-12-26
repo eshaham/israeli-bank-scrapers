@@ -27,7 +27,7 @@ Scrapers for all major Israeli banks and credit card companies. Currently suppor
 | Mercantile Bank | `mercantile` | `id`, `password`, `num` | Up to one year |
 | Mizrahi Bank | `mizrahi` | `username`, `password` | Up to one year |
 | Otsar Hahayal Bank | `otsarHahayal` | `username`, `password` | Up to one year |
-| Visa Cal | `visaCal` | `username`, `password` | Up to one year |
+| Visa Cal | `visaCal` | `username`, `password` or `id`, `last4Digits`, `otpCodeRetriever` | Up to one year |
 | Max (formerly Leumi Card) | `max` | `username`, `password` | Up to one year |
 | Isracard | `isracard` | `id`, `password`, `card6Digits` | Up to one year |
 | Amex | `amex` | `id`, `password`, `card6Digits` | Up to one year |
@@ -110,8 +110,8 @@ the `SCRAPERS` metadata to see which credential keys a scraper expects.
     txns: [{
       type: 'normal' | 'installments',
       identifier?: string | number,
-      date: string, // ISO date string
-      processedDate: string, // ISO date string
+      date: string, // ISO timestamp of midnight in Asia/Jerusalem, serialized in UTC
+      processedDate: string, // ISO timestamp of midnight in Asia/Jerusalem, serialized in UTC
       originalAmount: number,
       originalCurrency: string,
       chargedAmount: number,
@@ -137,6 +137,20 @@ the `SCRAPERS` metadata to see which credential keys a scraper expects.
   errorMessage?: string // only when success is false
 }
 ```
+
+`date` and `processedDate` are ISO timestamps of midnight in `Asia/Jerusalem`, serialized in UTC.
+For example, a transaction dated 2026-11-10 is returned as `2026-11-09T22:00:00.000Z` (or
+`T21:00:00.000Z` during daylight saving time). Slicing the first 10 characters of the UTC string
+therefore yields the previous calendar day. To get the calendar date, format the instant in
+`Asia/Jerusalem`:
+
+```node
+new Date(txn.date).toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' }); // '2026-11-10'
+```
+
+On Node.js 26+, `Temporal.Instant.from(txn.date).toZonedDateTimeISO('Asia/Jerusalem').toPlainDate().toString()`
+returns the calendar date directly. The package still supports Node.js 22.22.2, so the `Intl`-based
+example above is the portable option.
 
 `ScraperErrorTypes` can be one of:
 

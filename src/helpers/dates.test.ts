@@ -1,4 +1,4 @@
-import getAllMonthMoments, { ilMoment, ISRAEL_TIMEZONE } from './dates';
+import getAllMonthMoments, { ilMoment, ISRAEL_TIMEZONE, parseDateOrFallback, safeMoment } from './dates';
 
 describe('ilMoment', () => {
   test('exposes the Israeli timezone', () => {
@@ -40,6 +40,28 @@ describe('ilMoment', () => {
 
   test('supports object input', () => {
     expect(ilMoment({ year: 2024, month: 0, day: 1 }).format('YYYY-MM-DD')).toBe('2024-01-01');
+  });
+});
+
+describe('safeMoment and parseDateOrFallback', () => {
+  test('returns undefined for missing and invalid dates', () => {
+    expect(safeMoment(undefined)).toBeUndefined();
+    expect(safeMoment(null)).toBeUndefined();
+    expect(safeMoment('')).toBeUndefined();
+    expect(safeMoment('not-a-date', 'DD/MM/YYYY')).toBeUndefined();
+    expect(parseDateOrFallback(null, 'DD/MM/YYYY')).toBeUndefined();
+  });
+
+  test('parses valid formatted dates in Israel time', () => {
+    expect(safeMoment('31/03/2024', 'DD/MM/YYYY')?.toISOString()).toBe('2024-03-30T21:00:00.000Z');
+    expect(parseDateOrFallback('31/03/2024', 'DD/MM/YYYY')).toBe('2024-03-30T21:00:00.000Z');
+  });
+
+  test('falls back only when the primary date is missing or invalid', () => {
+    expect(parseDateOrFallback(undefined, 'DD/MM/YYYY', '01/04/2024')).toBe('2024-03-31T21:00:00.000Z');
+    expect(parseDateOrFallback('bad', 'DD/MM/YYYY', '01/04/2024')).toBe('2024-03-31T21:00:00.000Z');
+    expect(parseDateOrFallback('31/03/2024', 'DD/MM/YYYY', '01/04/2024')).toBe('2024-03-30T21:00:00.000Z');
+    expect(parseDateOrFallback('bad', 'DD/MM/YYYY', 'also-bad')).toBeUndefined();
   });
 });
 

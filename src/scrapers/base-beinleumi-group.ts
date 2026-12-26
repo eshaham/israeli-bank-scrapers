@@ -1,6 +1,8 @@
-import { ilMoment, type Moment } from '../helpers/dates';
+import { ilMoment, parseDateOrFallback, type Moment } from '../helpers/dates';
 import { type Frame, type Page } from 'puppeteer';
-import { SHEKEL_CURRENCY, SHEKEL_CURRENCY_SYMBOL } from '../constants';
+import { SHEKEL_CURRENCY } from '../constants';
+import { parseAmount } from '../helpers/amounts';
+import { scrapeAccounts as scrapeAccountsHelper } from '../helpers/scrape-accounts';
 import {
   clickButton,
   elementPresentOnPage,
@@ -8,6 +10,7 @@ import {
   pageEvalAll,
   waitUntilElementFound,
 } from '../helpers/elements-interactions';
+import { maskIdentifier } from '../helpers/debug';
 import { waitForNavigation } from '../helpers/navigation';
 import { getRawTransaction } from '../helpers/transactions';
 import { sleep } from '../helpers/waiting';
@@ -68,24 +71,51 @@ export function createLoginFields(credentials: ScraperSpecificCredentials) {
 }
 
 function getAmountData(amountStr: string) {
-  let amountStrCopy = amountStr.replace(SHEKEL_CURRENCY_SYMBOL, '');
-  amountStrCopy = amountStrCopy.replaceAll(',', '');
-  return parseFloat(amountStrCopy);
+  return parseAmount(amountStr);
 }
 
 function getTxnAmount(txn: ScrapedTransaction) {
-  const credit = getAmountData(txn.credit);
-  const debit = getAmountData(txn.debit);
+  const credit = parseAmount(txn.credit);
+  const debit = parseAmount(txn.debit);
   return (Number.isNaN(credit) ? 0 : credit) - (Number.isNaN(debit) ? 0 : debit);
 }
 
-function convertTransactions(txns: ScrapedTransaction[], options?: ScraperOptions): Transaction[] {
-  return txns.map((txn): Transaction => {
-    const convertedDate = ilMoment(txn.date, DATE_FORMAT).toISOString();
+export function getTransactionIdentifier(
+  txn: ScrapedTransaction,
+  compositeTransactionIdentifier: boolean = false,
+  accountNumber?: string,
+): string | number | undefined {
+  if (compositeTransactionIdentifier) {
+    // The bank reference is not always unique and can contain letters, which parseInt drops.
+    // Compose the opt-in identifier from every stable field the bank sends for the row, so two
+    // transactions that share a numeric prefix (or have no reference at all) do not collide.
+    // Status is intentionally excluded, so a transaction keeps its identifier when it moves from
+    // pending to completed between scrapes.
+    return [accountNumber || '', txn.reference || '', txn.date, getTxnAmount(txn), txn.description].join('_');
+  }
+  return txn.reference ? Number.parseInt(txn.reference, 10) : undefined;
+}
+
+export function convertTransactions(
+  txns: ScrapedTransaction[] | null | undefined,
+  options?: ScraperOptions,
+  accountNumber?: string,
+): Transaction[] {
+  const compositeTransactionIdentifier = options?.optInFeatures?.includes(
+    'beinleumi-group:compositeTransactionIdentifier',
+  );
+  return (txns ?? []).flatMap(txn => {
+    if (!txn) {
+      return [];
+    }
+    const convertedDate = parseDateOrFallback(txn.date, DATE_FORMAT);
+    if (!convertedDate) {
+      return [];
+    }
     const convertedAmount = getTxnAmount(txn);
     const result: Transaction = {
       type: TransactionTypes.Normal,
-      identifier: txn.reference ? parseInt(txn.reference, 10) : undefined,
+      identifier: getTransactionIdentifier(txn, compositeTransactionIdentifier, accountNumber),
       date: convertedDate,
       processedDate: convertedDate,
       originalAmount: convertedAmount,
@@ -100,7 +130,7 @@ function convertTransactions(txns: ScrapedTransaction[], options?: ScraperOption
       result.rawTransaction = getRawTransaction(txn);
     }
 
-    return result;
+    return [result];
   });
 }
 
@@ -156,12 +186,12 @@ function extractTransactionDetails(
   return item;
 }
 
-async function getTransactionsColsTypeClasses(
+export async function getTransactionsColsTypeClasses(
   page: Page | Frame,
   tableLocator: string,
 ): Promise<TransactionsColsTypes> {
   const result: TransactionsColsTypes = {};
-  const typeClassesObjs = await pageEvalAll(page, `${tableLocator} tbody tr:first-of-type td`, null, tds => {
+  const typeClassesObjs = await pageEvalAll(page, `${tableLocator} tbody tr:first-of-type td`, [], tds => {
     return tds.map((td, index) => ({
       colClass: td.getAttribute('class'),
       index,
@@ -204,15 +234,15 @@ async function extractTransactions(page: Page | Frame, tableLocator: string, tra
   return txns;
 }
 
-async function isNoTransactionInDateRangeError(page: Page | Frame) {
+async function getAccountErrorMessage(page: Page | Frame): Promise<string | null> {
   const hasErrorInfoElement = await elementPresentOnPage(page, `.${ERROR_MESSAGE_CLASS}`);
-  if (hasErrorInfoElement) {
-    const errorText = await page.$eval(`.${ERROR_MESSAGE_CLASS}`, errorElement => {
-      return (errorElement as HTMLElement).innerText;
-    });
-    return errorText.trim() === NO_TRANSACTION_IN_DATE_RANGE_TEXT;
+  if (!hasErrorInfoElement) {
+    return null;
   }
-  return false;
+  const errorText = await page.$eval(`.${ERROR_MESSAGE_CLASS}`, errorElement => {
+    return (errorElement as HTMLElement).innerText;
+  });
+  return errorText.trim();
 }
 
 async function searchByDates(page: Page | Frame, startDate: Moment) {
@@ -252,6 +282,7 @@ async function scrapeTransactions(
   transactionStatus: TransactionStatuses,
   needToPaginate: boolean,
   options?: ScraperOptions,
+  accountNumber?: string,
 ) {
   const txns = [];
   let hasNextPage = false;
@@ -267,18 +298,21 @@ async function scrapeTransactions(
     }
   } while (hasNextPage);
 
-  return convertTransactions(txns, options);
+  return convertTransactions(txns, options, accountNumber);
 }
 
-async function getAccountTransactions(page: Page | Frame, options?: ScraperOptions) {
+export async function getAccountTransactions(page: Page | Frame, options?: ScraperOptions, accountNumber?: string) {
   await Promise.race([
     waitUntilElementFound(page, "div[id*='divTable']", false),
     waitUntilElementFound(page, `.${ERROR_MESSAGE_CLASS}`, false),
   ]);
 
-  const noTransactionInRangeError = await isNoTransactionInDateRangeError(page);
-  if (noTransactionInRangeError) {
-    return [];
+  const accountError = await getAccountErrorMessage(page);
+  if (accountError !== null) {
+    if (accountError === NO_TRANSACTION_IN_DATE_RANGE_TEXT) {
+      return [];
+    }
+    throw new Error(`Error while fetching transactions: ${accountError}`);
   }
 
   const pendingTxns = await scrapeTransactions(
@@ -287,6 +321,7 @@ async function getAccountTransactions(page: Page | Frame, options?: ScraperOptio
     TransactionStatuses.Pending,
     false,
     options,
+    accountNumber,
   );
   const completedTxns = await scrapeTransactions(
     page,
@@ -294,6 +329,7 @@ async function getAccountTransactions(page: Page | Frame, options?: ScraperOptio
     TransactionStatuses.Completed,
     true,
     options,
+    accountNumber,
   );
   const txns = [...pendingTxns, ...completedTxns];
   return txns;
@@ -317,6 +353,7 @@ export async function waitForPostLogin(page: Page) {
     waitUntilElementFound(page, '#account_num', true), // New UI
     waitUntilElementFound(page, '#matafLogoutLink', true), // Old UI
     waitUntilElementFound(page, '#validationMsg', true), // Old UI
+    waitUntilElementFound(page, '#portal-exit-portal', true), // PortalNG shell, no #card-header or #account_num
   ]);
 }
 
@@ -324,7 +361,7 @@ async function fetchAccountData(page: Page | Frame, startDate: Moment, options?:
   const accountNumber = await getAccountNumber(page);
   const balance = await getCurrentBalance(page);
   await searchByDates(page, startDate);
-  const txns = await getAccountTransactions(page, options);
+  const txns = await getAccountTransactions(page, options, accountNumber);
 
   return {
     accountNumber,
@@ -333,12 +370,12 @@ async function fetchAccountData(page: Page | Frame, startDate: Moment, options?:
   };
 }
 
-async function getAccountIdsOldUI(page: Page): Promise<string[]> {
+export async function getAccountIdsOldUI(page: Page): Promise<string[]> {
   return page.evaluate(() => {
     const selectElement = document.getElementById('account_num_select');
     const options = selectElement ? selectElement.querySelectorAll('option') : [];
     if (!options) return [];
-    return Array.from(options, option => option.value);
+    return Array.from(options, option => option.value).filter(value => value.trim() !== '');
   });
 }
 
@@ -444,15 +481,18 @@ export async function selectAccountFromDropdown(page: Page, accountLabel: string
   return false;
 }
 
-async function getTransactionsFrame(page: Page): Promise<Frame | null> {
-  // Try a few times to find the iframe, as it might not be immediately available
+export async function getTransactionsFrame(page: Page): Promise<Frame | null> {
+  // The iframe is usually present immediately; check before sleeping and retry a few times as it might load late.
   for (let attempt = 0; attempt < 3; attempt++) {
-    await sleep(2000);
     const frames = page.frames();
     const targetFrame = frames.find(f => f.name() === IFRAME_NAME);
 
     if (targetFrame) {
       return targetFrame;
+    }
+
+    if (attempt < 2) {
+      await sleep(2000);
     }
   }
 
@@ -481,7 +521,29 @@ async function fetchAccountDataBothUIs(
   return fetchAccountData(targetPage, startDate, options);
 }
 
-async function fetchAccounts(page: Page, startDate: Moment, options?: ScraperOptions): Promise<TransactionsAccount[]> {
+export async function scrapeAccounts<T>(
+  accountsIds: string[],
+  selectAccount: (accountId: string) => Promise<void>,
+  fetchAccount: (accountId: string) => Promise<T>,
+): Promise<{ accounts: T[]; errors: string[] }> {
+  return scrapeAccountsHelper(
+    accountsIds,
+    async accountId => {
+      await selectAccount(accountId);
+      return fetchAccount(accountId);
+    },
+    {
+      label: accountId => maskIdentifier(accountId),
+      debugName: 'beinleumi-group',
+    },
+  );
+}
+
+export async function fetchAccounts(
+  page: Page,
+  startDate: Moment,
+  options?: ScraperOptions,
+): Promise<TransactionsAccount[]> {
   const accountsIds = await getAccountIdsBothUIs(page);
 
   if (accountsIds.length === 0) {
@@ -490,11 +552,13 @@ async function fetchAccounts(page: Page, startDate: Moment, options?: ScraperOpt
     return [accountData];
   }
 
-  const accounts: TransactionsAccount[] = [];
-  for (const accountId of accountsIds) {
-    await selectAccountBothUIs(page, accountId);
-    const accountData = await fetchAccountDataBothUIs(page, startDate, options);
-    accounts.push(accountData);
+  const { accounts, errors } = await scrapeAccounts(
+    accountsIds,
+    accountId => selectAccountBothUIs(page, accountId),
+    () => fetchAccountDataBothUIs(page, startDate, options),
+  );
+  if (accounts.length === 0 && errors.length > 0) {
+    throw new Error(errors[0]);
   }
 
   return accounts;

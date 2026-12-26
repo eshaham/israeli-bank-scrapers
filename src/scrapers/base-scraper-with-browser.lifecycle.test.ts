@@ -61,6 +61,7 @@ describe('BaseScraperWithBrowser lifecycle', () => {
     await scraper.initialize();
 
     expect(progress.filter(type => type === ScraperProgressTypes.Initializing)).toHaveLength(1);
+    expect(launchMock).toHaveBeenCalledWith(expect.objectContaining({ ignoreDefaultArgs: ['--enable-automation'] }));
     expect(page.setCacheEnabled).toHaveBeenCalledWith(false);
     expect(page.setViewport).toHaveBeenCalledWith({ width: 1024, height: 768 });
     expect(page.on).toHaveBeenCalledWith('requestfailed', expect.any(Function));

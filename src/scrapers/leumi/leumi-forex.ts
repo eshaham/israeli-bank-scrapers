@@ -1,7 +1,8 @@
 import { ilMoment, type Moment } from '../../helpers/dates';
 import { type Page } from 'puppeteer';
 import { DOLLAR_CURRENCY, EURO_CURRENCY, SHEKEL_CURRENCY } from '../../constants';
-import { getDebug } from '../../helpers/debug';
+import { parseForeignAmount } from '../../helpers/amounts';
+import { getDebug, maskIdentifier } from '../../helpers/debug';
 import { clickButton, fillInput, waitUntilElementFound } from '../../helpers/elements-interactions';
 import { getRawTransaction } from '../../helpers/transactions';
 import { TransactionStatuses, TransactionTypes, type Transaction, type TransactionsAccount } from '../../transactions';
@@ -23,6 +24,9 @@ const FOREIGN_NO_DATA_SELECTOR = '#NOINFORMATIONREGIONSERVERSIDEERROR';
 // value of the "by dates" option in the transaction period dropdown
 const FOREIGN_PERIOD_BY_DATES = '3';
 const FOREIGN_NO_DATA_MSG = 'לא קיימות תנועות מתאימות על פי הסינון שהוגדר';
+// shown instead of the accounts dropdown to customers without foreign currency accounts ("אין ללקוח מוצרי מט״ח");
+// only the start is matched, since the abbreviation may use either quote character
+const FOREIGN_NO_PRODUCTS_MSG = 'אין ללקוח מוצרי';
 const FOREIGN_DATE_FORMAT = 'DD/MM/YY';
 
 // Both the activity table and the "no transactions" notice are waited on together, so once
@@ -95,10 +99,7 @@ export function mapForeignCurrency(label: string): string | undefined {
   return match ? FOREIGN_CURRENCY_BY_LABEL[match] : undefined;
 }
 
-export function parseForeignAmount(cellText: string): number {
-  const parsed = parseFloat((cellText || '').replace(/,/g, '').replace(/[^\d.-]/g, ''));
-  return Number.isNaN(parsed) ? 0 : parsed;
-}
+export { parseForeignAmount };
 
 /**
  * A row carries the amount in either the debit or the credit column, never both.
@@ -173,7 +174,7 @@ async function fetchForeignCurrencyAccount(
   account: { value: string; text: string },
   options: ScraperOptions,
 ): Promise<TransactionsAccount | null> {
-  debug('fetching foreign currency account %s', account.text);
+  debug('fetching foreign currency account %s', maskIdentifier(account.text));
 
   await page.select(FOREIGN_ACCOUNTS_SELECTOR, account.value);
   await page.select(FOREIGN_PERIOD_SELECTOR, FOREIGN_PERIOD_BY_DATES);
@@ -187,21 +188,21 @@ async function fetchForeignCurrencyAccount(
   const currencyLabel = await readTrimmedText(page, FOREIGN_CURRENCY_LABEL_SELECTOR);
   const currency = mapForeignCurrency(currencyLabel);
   if (!currency) {
-    debug('skipping account %s, unrecognised currency "%s"', account.text, currencyLabel);
+    debug('skipping account %s, unrecognised currency "%s"', maskIdentifier(account.text), currencyLabel);
     return null;
   }
 
   const openingBalance = parseForeignAmount(await readTrimmedText(page, FOREIGN_OPENING_BALANCE_SELECTOR));
   const accountId = removeSpecialCharacters(account.text);
   if (!accountId) {
-    debug('skipping account option "%s", it does not contain an account number', account.text);
+    debug('skipping account option "%s", it does not contain an account number', maskIdentifier(account.text));
     return null;
   }
 
   const accountNumber = `${accountId}-${currency}`;
 
   if (!hasActivityTable) {
-    debug('account %s has no transactions in the requested range', accountNumber);
+    debug('account %s has no transactions in the requested range', maskIdentifier(accountNumber));
     return openingBalance === 0 ? null : { accountNumber, balance: openingBalance, currency, txns: [] };
   }
 
@@ -226,11 +227,11 @@ async function fetchForeignCurrencyAccount(
 
   const balance = latestRow ? latestRow.runningBalance : openingBalance;
   if (balance === 0 && parsedRows.length === 0) {
-    debug('skipping account %s, it is empty', accountNumber);
+    debug('skipping account %s, it is empty', maskIdentifier(accountNumber));
     return null;
   }
 
-  debug('found %d transactions for account %s', parsedRows.length, accountNumber);
+  debug('found %d transactions for account %s', parsedRows.length, maskIdentifier(accountNumber));
 
   return {
     accountNumber,
@@ -238,6 +239,21 @@ async function fetchForeignCurrencyAccount(
     currency,
     txns: parsedRows.map(row => row.transaction),
   };
+}
+
+export async function waitForForeignAccounts(page: Page): Promise<boolean> {
+  await page.waitForFunction(
+    (selector: string, noProductsMsg: string) =>
+      !!document.querySelector(selector) || (document.body?.innerText ?? '').includes(noProductsMsg),
+    {},
+    FOREIGN_ACCOUNTS_SELECTOR,
+    FOREIGN_NO_PRODUCTS_MSG,
+  );
+  if (!(await page.$(FOREIGN_ACCOUNTS_SELECTOR))) {
+    return false;
+  }
+  await waitUntilElementFound(page, FOREIGN_ACCOUNTS_SELECTOR, true);
+  return true;
 }
 
 export async function fetchForeignCurrencyAccounts(
@@ -255,7 +271,10 @@ export async function fetchForeignCurrencyAccounts(
     // runtime for some accounts after 1-2 seconds so we need to hang the process for a short while.
     await hangProcess(4000);
 
-    await waitUntilElementFound(page, FOREIGN_ACCOUNTS_SELECTOR, true);
+    if (!(await waitForForeignAccounts(page))) {
+      debug('no foreign currency accounts');
+      return accounts;
+    }
 
     const accountOptions = await page.$$eval(`${FOREIGN_ACCOUNTS_SELECTOR} option`, elements =>
       Array.from(elements, element => ({ value: element.value, text: element.text })).filter(option => !!option.value),
@@ -271,7 +290,7 @@ export async function fetchForeignCurrencyAccounts(
           accounts.push(account);
         }
       } catch (error) {
-        debug('error fetching foreign currency account %s: %s', accountOption.text, error);
+        debug('error fetching foreign currency account %s: %s', maskIdentifier(accountOption.text), error);
       }
     }
   } catch (error) {

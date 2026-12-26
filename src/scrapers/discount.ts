@@ -1,8 +1,9 @@
-import { ilMoment } from '../helpers/dates';
+import { ilMoment, parseDateOrFallback } from '../helpers/dates';
 import { type Page } from 'puppeteer';
 import { waitUntilElementFound } from '../helpers/elements-interactions';
 import { fetchGetWithinPage } from '../helpers/fetch';
 import { waitForNavigation } from '../helpers/navigation';
+import { scrapeAccounts } from '../helpers/scrape-accounts';
 import { getRawTransaction } from '../helpers/transactions';
 import { type Transaction, TransactionStatuses, TransactionTypes } from '../transactions';
 import { BaseScraperWithBrowser, LoginResults, type PossibleLoginResults } from './base-scraper-with-browser';
@@ -46,7 +47,7 @@ interface ScrapedTransactionData {
   };
 }
 
-function convertTransactions(
+export function convertTransactions(
   txns: ScrapedTransaction[],
   txnStatus: TransactionStatuses,
   options?: ScraperOptions,
@@ -54,12 +55,20 @@ function convertTransactions(
   if (!txns) {
     return [];
   }
-  return txns.map(txn => {
+  return txns.flatMap(txn => {
+    if (!txn) {
+      return [];
+    }
+    const date = parseDateOrFallback(txn.OperationDate, DATE_FORMAT);
+    if (!date) {
+      return [];
+    }
+    const processedDate = parseDateOrFallback(txn.ValueDate, DATE_FORMAT, txn.OperationDate) ?? date;
     const result: Transaction = {
       type: TransactionTypes.Normal,
       identifier: txn.OperationNumber,
-      date: ilMoment(txn.OperationDate, DATE_FORMAT).toISOString(),
-      processedDate: ilMoment(txn.ValueDate, DATE_FORMAT).toISOString(),
+      date,
+      processedDate,
       originalAmount: txn.OperationAmount,
       originalCurrency: 'ILS',
       chargedAmount: txn.OperationAmount,
@@ -71,11 +80,11 @@ function convertTransactions(
       result.rawTransaction = getRawTransaction(txn);
     }
 
-    return result;
+    return [result];
   });
 }
 
-async function fetchAccountData(page: Page, options: ScraperOptions): Promise<ScraperScrapingResult> {
+export async function fetchAccountData(page: Page, options: ScraperOptions): Promise<ScraperScrapingResult> {
   const apiSiteUrl = `${BASE_URL}/Titan/gatewayAPI`;
 
   const accountDataUrl = `${apiSiteUrl}/userAccountsData`;
@@ -95,34 +104,38 @@ async function fetchAccountData(page: Page, options: ScraperOptions): Promise<Sc
 
   const startDateStr = startMoment.format(DATE_FORMAT);
 
-  const accounts: string[] = accountInfo.UserAccountsData.UserAccounts.map(acc => acc.NewAccountInfo.AccountID);
-  const accountsData: Array<{ accountNumber: string; balance: number; txns: Transaction[] }> = [];
+  const accounts: string[] = (accountInfo.UserAccountsData?.UserAccounts ?? [])
+    .filter(acc => !!acc?.NewAccountInfo?.AccountID)
+    .map(acc => acc.NewAccountInfo.AccountID);
 
-  for (const accountNumber of accounts) {
-    const txnsUrl = `${apiSiteUrl}/lastTransactions/${accountNumber}/Date?IsCategoryDescCode=True&IsTransactionDetails=True&IsEventNames=True&IsFutureTransactionFlag=True&FromDate=${startDateStr}`;
-    const txnsResult = await fetchGetWithinPage<ScrapedTransactionData>(page, txnsUrl);
-    if (!txnsResult || txnsResult.Error || !txnsResult.CurrentAccountLastTransactions) {
+  const { accounts: accountsData, errors } = await scrapeAccounts(
+    accounts,
+    async accountNumber => {
+      const txnsUrl = `${apiSiteUrl}/lastTransactions/${accountNumber}/Date?IsCategoryDescCode=True&IsTransactionDetails=True&IsEventNames=True&IsFutureTransactionFlag=True&FromDate=${startDateStr}`;
+      const txnsResult = await fetchGetWithinPage<ScrapedTransactionData>(page, txnsUrl);
+      if (!txnsResult || txnsResult.Error || !txnsResult.CurrentAccountLastTransactions) {
+        throw new Error(txnsResult && txnsResult.Error ? txnsResult.Error.MsgText : 'failed to get transactions');
+      }
+
+      const accountCompletedTxns = convertTransactions(
+        txnsResult.CurrentAccountLastTransactions.OperationEntry,
+        TransactionStatuses.Completed,
+        options,
+      );
+      const rawFutureTxns =
+        txnsResult.CurrentAccountLastTransactions.FutureTransactionsBlock?.FutureTransactionEntry ?? [];
+      const accountPendingTxns = convertTransactions(rawFutureTxns, TransactionStatuses.Pending, options);
+
       return {
-        success: false,
-        errorType: ScraperErrorTypes.Generic,
-        errorMessage: txnsResult && txnsResult.Error ? txnsResult.Error.MsgText : 'unknown error',
+        accountNumber,
+        balance: txnsResult.CurrentAccountLastTransactions.CurrentAccountInfo?.AccountBalance,
+        txns: [...accountCompletedTxns, ...accountPendingTxns],
       };
-    }
-
-    const accountCompletedTxns = convertTransactions(
-      txnsResult.CurrentAccountLastTransactions.OperationEntry,
-      TransactionStatuses.Completed,
-      options,
-    );
-    const rawFutureTxns =
-      txnsResult.CurrentAccountLastTransactions.FutureTransactionsBlock?.FutureTransactionEntry ?? [];
-    const accountPendingTxns = convertTransactions(rawFutureTxns, TransactionStatuses.Pending, options);
-
-    accountsData.push({
-      accountNumber,
-      balance: txnsResult.CurrentAccountLastTransactions.CurrentAccountInfo.AccountBalance,
-      txns: [...accountCompletedTxns, ...accountPendingTxns],
-    });
+    },
+    { debugName: 'discount' },
+  );
+  if (accountsData.length === 0 && errors.length > 0) {
+    throw new Error(errors[0]);
   }
 
   const accountData = {
@@ -133,12 +146,8 @@ async function fetchAccountData(page: Page, options: ScraperOptions): Promise<Sc
   return accountData;
 }
 
-async function navigateOrErrorLabel(page: Page) {
-  try {
-    await waitForNavigation(page);
-  } catch (e) {
-    await waitUntilElementFound(page, '#general-error', false, 100);
-  }
+export async function navigateOrErrorLabel(page: Page) {
+  await Promise.race([waitForNavigation(page), waitUntilElementFound(page, '#general-error', true)]);
 }
 
 function getPossibleLoginResults(): PossibleLoginResults {
@@ -150,7 +159,10 @@ function getPossibleLoginResults(): PossibleLoginResults {
     `${BASE_URL}/apollo/retail3/#/MY_ACCOUNT_HOMEPAGE`,
     `${BASE_URL}/apollo/retail3/`,
   ];
-  urls[LoginResults.InvalidPassword] = [`${BASE_URL}/apollo/core/templates/lobby/masterPage.html#/LOGIN_PAGE`];
+  urls[LoginResults.InvalidPassword] = [
+    `${BASE_URL}/apollo/core/templates/lobby/masterPage.html#/LOGIN_PAGE`,
+    `${BASE_URL}/login/#/LOGIN_PAGE`,
+  ];
   urls[LoginResults.ChangePassword] = [`${BASE_URL}/apollo/core/templates/lobby/masterPage.html#/PWD_RENEW`];
   return urls;
 }

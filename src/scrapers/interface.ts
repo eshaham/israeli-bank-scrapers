@@ -11,7 +11,9 @@ export type CompanyCredentials = {
   [CompanyTypes.discount]: { id: string; password: string; num: string };
   [CompanyTypes.mercantile]: { id: string; password: string; num: string };
   [CompanyTypes.otsarHahayal]: { username: string; password: string };
-  [CompanyTypes.visaCal]: { username: string; password: string };
+  [CompanyTypes.visaCal]:
+    | { username: string; password: string }
+    | { id: string; last4Digits: string; otpCodeRetriever: () => Promise<string> };
   [CompanyTypes.max]: { username: string; password: string };
   [CompanyTypes.isracard]: { id: string; password: string; card6Digits: string };
   [CompanyTypes.amex]: { id: string; password: string; card6Digits: string };
@@ -39,7 +41,9 @@ export type OptInFeatures =
   | 'mizrahi:pendingIfNoIdentifier'
   | 'mizrahi:pendingIfHasGenericDescription'
   | 'mizrahi:pendingIfTodayTransaction'
-  | 'mizrahi:compositeTransactionIdentifier';
+  | 'mizrahi:compositeTransactionIdentifier'
+  | 'beinleumi-group:compositeTransactionIdentifier'
+  | 'max:websiteLoginFallback';
 
 export interface FutureDebit {
   amount: number;

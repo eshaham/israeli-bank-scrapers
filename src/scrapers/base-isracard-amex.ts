@@ -1,10 +1,10 @@
-import { ilMoment, type Moment } from '../helpers/dates';
+import { ilMoment, parseDateOrFallback, type Moment } from '../helpers/dates';
 import { type Page } from 'puppeteer';
 import { ALT_SHEKEL_CURRENCY, SHEKEL_CURRENCY, SHEKEL_CURRENCY_KEYWORD } from '../constants';
 import { ScraperProgressTypes } from '../definitions';
 import { interceptionPriorities, maskHeadlessUserAgent } from '../helpers/browser';
 import getAllMonthMoments from '../helpers/dates';
-import { getDebug } from '../helpers/debug';
+import { getDebug, maskIdentifier } from '../helpers/debug';
 import { fetchGetWithinPage, fetchPostWithinPage } from '../helpers/fetch';
 import { chunk } from '../helpers/arrays';
 import { filterOldTransactions, fixInstallments, getRawTransaction } from '../helpers/transactions';
@@ -36,8 +36,8 @@ const CARD_LIST_PAGE_PATH = '/personalarea/cardlist/?WebPage=true';
 const CARD_LIST_BALANCE_READY_MARKERS = ['עבור כרטיס שמסתיים ב', 'נותר לניצול:'];
 const CARD_SUFFIX_PATTERN = '(\\d{4})';
 const AMEX_CARD_SECTION_SEPARATOR = new RegExp('עבור כרטיס שמסתיים ב\\s*');
-const AMEX_CARD_BALANCE_PATTERN =
-  /ניצלת עד כה\s*([\d,.]+)\s*(?:₪)?\s*מתוך מסגרת האשראי\s*([\d,.]+).*?נכון לתאריך\s*:?[\s]*(\d{2}[/\.\-]\d{2}[/\.\-]\d{4})/s;
+const AMEX_CARD_BALANCE_PATTERN = /ניצלת עד כה\s*([\d,.]+)\s*(?:₪\s*)?מתוך מסגרת האשראי\s*([\d,.]+)/;
+const AMEX_CARD_BALANCE_DATE_PATTERN = /נכון לתאריך\s*(?::\s*)?(\d{2}[/\.\-]\d{2}[/\.\-]\d{4})/;
 const ISRACARD_CARD_BALANCE_PATTERN = new RegExp(
   `${CARD_SUFFIX_PATTERN}[\\s\\S]*?מסגרת:\\s*₪?\\s*([\\d,.]+)[\\s\\S]*?נותר לניצול:\\s*₪?\\s*([\\d,.]+)`,
   'g',
@@ -128,6 +128,19 @@ type ScrapedCardBalance = {
   cardFrame: number;
 };
 
+/**
+ * The page shows the billing date as DD/MM, without a year. Picks the year that puts it closest to
+ * today, so that in December a charge on 02/01 is next month and not eleven months ago.
+ */
+function parseBillingDate(dayAndMonth: string): Moment | undefined {
+  const now = ilMoment();
+  const candidates = [-1, 0, 1]
+    .map(offset => ilMoment(`${dayAndMonth.replace(/[.-]/g, '/')}/${now.year() + offset}`, DATE_FORMAT, true))
+    .filter(candidate => candidate.isValid())
+    .sort((a, b) => Math.abs(a.diff(now)) - Math.abs(b.diff(now)));
+  return candidates[0];
+}
+
 export function parseCardListBalances(pageText: string): Map<string, ScrapedCardBalance> {
   const balances = new Map<string, ScrapedCardBalance>();
   const cardSections = pageText.split(AMEX_CARD_SECTION_SEPARATOR).slice(1);
@@ -135,13 +148,16 @@ export function parseCardListBalances(pageText: string): Map<string, ScrapedCard
   cardSections.forEach(cardSection => {
     const cardSuffix = cardSection.match(new RegExp(`^${CARD_SUFFIX_PATTERN}`))?.[1];
     const balanceMatch = cardSection.match(AMEX_CARD_BALANCE_PATTERN);
-    if (!cardSuffix || !balanceMatch) {
+    const balanceDateMatch = balanceMatch
+      ? cardSection.slice(balanceMatch.index ?? 0).match(AMEX_CARD_BALANCE_DATE_PATTERN)
+      : null;
+    if (!cardSuffix || !balanceMatch || !balanceDateMatch) {
       return;
     }
 
     const balance = Number(balanceMatch[1].replace(/,/g, ''));
     const cardFrame = Number(balanceMatch[2].replace(/,/g, ''));
-    const balanceDate = ilMoment(balanceMatch[3].replace(/[.-]/g, '/'), DATE_FORMAT, true);
+    const balanceDate = ilMoment(balanceDateMatch[1].replace(/[.-]/g, '/'), DATE_FORMAT, true);
     if (!Number.isFinite(balance) || !Number.isFinite(cardFrame) || !balanceDate.isValid()) {
       return;
     }
@@ -171,8 +187,8 @@ export function parseCardListBalances(pageText: string): Map<string, ScrapedCard
     // Some active cards omit the date from their own block but share one page-level billing date.
     const balanceDateValue =
       cardBalanceDateValue ?? (canUseFallbackBalanceDate ? fallbackIsracardBalanceDate : undefined);
-    const balanceDate = balanceDateValue ? ilMoment(balanceDateValue.replace(/[.-]/g, '/'), 'DD/MM', true) : undefined;
-    if (!Number.isFinite(cardFrame) || !Number.isFinite(remainingCredit) || (balanceDate && !balanceDate.isValid())) {
+    const balanceDate = balanceDateValue ? parseBillingDate(balanceDateValue) : undefined;
+    if (!Number.isFinite(cardFrame) || !Number.isFinite(remainingCredit) || (balanceDateValue && !balanceDate)) {
       continue;
     }
 
@@ -208,14 +224,23 @@ async function fetchAccounts(page: Page, servicesUrl: string, monthMoment: Momen
   debug(`Fetch for ${monthMoment.format('YYYY-MM')} completed in ${performance.now() - startTime}ms`);
 
   if (dataResult && dataResult.Header?.Status === '1' && dataResult.DashboardMonthBean) {
-    const { cardsCharges } = dataResult.DashboardMonthBean;
-    if (cardsCharges) {
-      return cardsCharges.map(cardCharge => {
-        return {
-          index: parseInt(cardCharge.cardIndex, 10),
-          accountNumber: cardCharge.cardNumber,
-          processedDate: ilMoment(cardCharge.billingDate, DATE_FORMAT).toISOString(),
-        };
+    const cardsCharges = dataResult.DashboardMonthBean?.cardsCharges;
+    if (Array.isArray(cardsCharges)) {
+      return cardsCharges.flatMap(cardCharge => {
+        if (!cardCharge) {
+          return [];
+        }
+        const processedDate = parseDateOrFallback(cardCharge.billingDate, DATE_FORMAT);
+        if (!processedDate) {
+          return [];
+        }
+        return [
+          {
+            index: parseInt(cardCharge.cardIndex, 10),
+            accountNumber: cardCharge.cardNumber,
+            processedDate,
+          },
+        ];
       });
     }
   }
@@ -260,34 +285,42 @@ function getTransactionType(txn: ScrapedTransaction) {
   return getInstallmentsInfo(txn) ? TransactionTypes.Installments : TransactionTypes.Normal;
 }
 
-function convertTransactions(
+export function convertTransactions(
   txns: ScrapedTransaction[],
   processedDate: string,
   options?: ScraperOptions,
 ): Transaction[] {
-  const filteredTxns = txns.filter(
+  const filteredTxns = (txns ?? []).filter(
     txn =>
-      txn.dealSumType !== '1' && txn.voucherNumberRatz !== '000000000' && txn.voucherNumberRatzOutbound !== '000000000',
+      txn &&
+      txn.dealSumType !== '1' &&
+      txn.voucherNumberRatz !== '000000000' &&
+      txn.voucherNumberRatzOutbound !== '000000000',
   );
 
-  return filteredTxns.map(txn => {
+  return filteredTxns.flatMap(txn => {
     const isOutbound = txn.dealSumOutbound;
-    const txnDateStr = isOutbound ? txn.fullPurchaseDateOutbound : txn.fullPurchaseDate;
-    const txnMoment = ilMoment(txnDateStr, DATE_FORMAT);
+    const txnDateStr = isOutbound
+      ? txn.fullPurchaseDateOutbound || txn.fullPurchaseDate
+      : txn.fullPurchaseDate || txn.fullPurchaseDateOutbound;
+    const txnDate = parseDateOrFallback(txnDateStr, DATE_FORMAT);
+    if (!txnDate) {
+      return [];
+    }
 
-    const currentProcessedDate = txn.fullPaymentDate
-      ? ilMoment(txn.fullPaymentDate, DATE_FORMAT).toISOString()
-      : processedDate;
+    const currentProcessedDate = parseDateOrFallback(txn.fullPaymentDate, DATE_FORMAT) ?? processedDate;
     const result: Transaction = {
       type: getTransactionType(txn),
       identifier: parseInt(isOutbound ? txn.voucherNumberRatzOutbound : txn.voucherNumberRatz, 10),
-      date: txnMoment.toISOString(),
+      date: txnDate,
       processedDate: currentProcessedDate,
       originalAmount: isOutbound ? -txn.dealSumOutbound : -txn.dealSum,
       originalCurrency: convertCurrency(txn.currentPaymentCurrency ?? txn.currencyId),
       chargedAmount: isOutbound ? -txn.paymentSumOutbound : -txn.paymentSum,
       chargedCurrency: convertCurrency(txn.currencyId),
-      description: isOutbound ? txn.fullSupplierNameOutbound : txn.fullSupplierNameHeb,
+      description: isOutbound
+        ? txn.fullSupplierNameOutbound || txn.fullSupplierNameHeb
+        : txn.fullSupplierNameHeb || txn.fullSupplierNameOutbound,
       memo: txn.moreInfo || '',
       installments: getInstallmentsInfo(txn) || undefined,
       status: TransactionStatuses.Completed,
@@ -297,7 +330,7 @@ function convertTransactions(
       result.rawTransaction = getRawTransaction(txn);
     }
 
-    return result;
+    return [result];
   });
 }
 
@@ -325,11 +358,11 @@ async function fetchTransactions(
       if (txnGroups) {
         let allTxns: Transaction[] = [];
         txnGroups.forEach(txnGroup => {
-          if (txnGroup.txnIsrael) {
+          if (txnGroup?.txnIsrael) {
             const txns = convertTransactions(txnGroup.txnIsrael, account.processedDate, options);
             allTxns.push(...txns);
           }
-          if (txnGroup.txnAbroad) {
+          if (txnGroup?.txnAbroad) {
             const txns = convertTransactions(txnGroup.txnAbroad, account.processedDate, options);
             allTxns.push(...txns);
           }
@@ -374,7 +407,7 @@ async function fetchCardBalances(page: Page, cardListPageUrl: string): Promise<M
   }
 }
 
-async function getExtraScrapTransaction(
+export async function getExtraScrapTransaction(
   page: Page,
   options: CompanyServiceOptions,
   month: Moment,
@@ -388,17 +421,23 @@ async function getExtraScrapTransaction(
   url.searchParams.set('moedChiuv', month.format('MMYYYY'));
 
   debug(`fetching extra scrap for transaction ${transaction.identifier} for month ${month.format('YYYY-MM')}`);
-  const data = await fetchGetWithinPage<ScrapedTransactionData>(page, url.toString());
-  if (!data) {
+  try {
+    const data = await fetchGetWithinPage<ScrapedTransactionData>(page, url.toString());
+    if (!data) {
+      return transaction;
+    }
+
+    const rawCategory = data.PirteyIska_204Bean?.sector ?? '';
+    return {
+      ...transaction,
+      category: rawCategory.trim(),
+      rawTransaction: getRawTransaction(data, transaction),
+    };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    debug(`failed to fetch extra scrap for transaction ${transaction.identifier}, keeping original: ${message}`);
     return transaction;
   }
-
-  const rawCategory = data.PirteyIska_204Bean?.sector ?? '';
-  return {
-    ...transaction,
-    category: rawCategory.trim(),
-    rawTransaction: getRawTransaction(data, transaction),
-  };
 }
 
 async function getExtraScrapAccount(
@@ -410,12 +449,14 @@ async function getExtraScrapAccount(
   const accounts: ScrapedAccountsWithIndex[string][] = [];
   for (const account of Object.values(accountMap)) {
     debug(
-      `get extra scrap for ${account.accountNumber} with ${account.txns.length} transactions`,
+      `get extra scrap for ${maskIdentifier(account.accountNumber)} with ${account.txns.length} transactions`,
       month.format('YYYY-MM'),
     );
     const txns: Transaction[] = [];
     for (const txnsChunk of chunk(account.txns, RATE_LIMIT.TRANSACTIONS_BATCH_SIZE)) {
-      debug(`processing chunk of ${txnsChunk.length} transactions for account ${account.accountNumber}`);
+      debug(
+        `processing chunk of ${txnsChunk.length} transactions for account ${maskIdentifier(account.accountNumber)}`,
+      );
       const updatedTxns = await Promise.all(
         txnsChunk.map(t => getExtraScrapTransaction(page, options, month, account.index, t)),
       );
@@ -444,7 +485,7 @@ async function getAdditionalTransactionInformation(
   return runSerial(accountsWithIndex.map((a, i) => () => getExtraScrapAccount(page, options, a, allMonths[i])));
 }
 
-async function fetchAllTransactions(
+export async function fetchAllTransactions(
   page: Page,
   options: ScraperOptions,
   companyServiceOptions: CompanyServiceOptions,
@@ -455,11 +496,29 @@ async function fetchAllTransactions(
   const allMonths = getAllMonthMoments(startMoment, futureMonthsToScrape);
   debug(`Fetching transactions for ${allMonths.length} months`);
 
+  const errors: unknown[] = [];
+  let successfulMonths = 0;
   const results: ScrapedAccountsWithIndex[] = await runSerial(
-    allMonths.map(monthMoment => () => {
-      return fetchTransactions(page, options, companyServiceOptions, startMoment, monthMoment);
+    allMonths.map(monthMoment => async () => {
+      try {
+        const result = await fetchTransactions(page, options, companyServiceOptions, startMoment, monthMoment);
+        successfulMonths += 1;
+        return result;
+      } catch (error) {
+        // Keep an empty placeholder so downstream month-indexed enrichment stays aligned with allMonths.
+        debug(
+          `failed to fetch transactions for month ${monthMoment.format('YYYY-MM')}, continuing with remaining months`,
+          error,
+        );
+        errors.push(error);
+        return {};
+      }
     }),
   );
+
+  if (successfulMonths === 0 && errors.length > 0) {
+    throw errors[0];
+  }
 
   const finalResult = await getAdditionalTransactionInformation(
     options,
@@ -485,9 +544,7 @@ async function fetchAllTransactions(
 
   const accounts = Object.keys(combinedTxns).map(accountNumber => {
     const balance = cardBalances.get(accountNumber);
-    debug(
-      `account ${accountNumber} balance ${balance ? 'matched' : 'not matched'}${balance ? `: ${balance.balance}` : ''}`,
-    );
+    debug(`account ${maskIdentifier(accountNumber)} balance ${balance ? 'matched' : 'not matched'}`);
     return {
       accountNumber,
       txns: combinedTxns[accountNumber],
@@ -538,6 +595,10 @@ class IsracardAmexBaseScraper extends BaseScraperWithBrowser<ScraperSpecificCred
 
     await maskHeadlessUserAgent(this.page);
 
+    // The base scraper disables the page cache, but Isracard's bot protection answers 403 to the login
+    // page when the cache is disabled.
+    await this.page.setCacheEnabled(true);
+
     await this.navigateTo(`${this.baseUrl}/personalarea/Login`);
 
     this.emitProgress(ScraperProgressTypes.LoggingIn);
@@ -578,7 +639,7 @@ class IsracardAmexBaseScraper extends BaseScraperWithBrowser<ScraperSpecificCred
       };
       debug('user login started');
       const loginResult = await fetchPostWithinPage<{ status: string }>(this.page, loginUrl, request);
-      debug(`user login with status '${loginResult?.status}'`, loginResult);
+      debug(`user login with status '${loginResult?.status}'`);
 
       if (loginResult && loginResult.status === '1') {
         this.emitProgress(ScraperProgressTypes.LoginSuccess);
@@ -591,6 +652,7 @@ class IsracardAmexBaseScraper extends BaseScraperWithBrowser<ScraperSpecificCred
         return {
           success: false,
           errorType: ScraperErrorTypes.ChangePassword,
+          errorMessage: 'Password change is required',
         };
       }
 
@@ -598,6 +660,7 @@ class IsracardAmexBaseScraper extends BaseScraperWithBrowser<ScraperSpecificCred
       return {
         success: false,
         errorType: ScraperErrorTypes.InvalidPassword,
+        errorMessage: 'Invalid username or password',
       };
     }
 
@@ -606,6 +669,7 @@ class IsracardAmexBaseScraper extends BaseScraperWithBrowser<ScraperSpecificCred
       return {
         success: false,
         errorType: ScraperErrorTypes.ChangePassword,
+        errorMessage: 'Password change is required',
       };
     }
 
@@ -613,6 +677,7 @@ class IsracardAmexBaseScraper extends BaseScraperWithBrowser<ScraperSpecificCred
     return {
       success: false,
       errorType: ScraperErrorTypes.InvalidPassword,
+      errorMessage: 'Invalid username or password',
     };
   }
 

@@ -8,6 +8,14 @@ access to different banks and credit-card providers.
 
 Any kind of help is welcome, including bug reports, documentation, tests, and fixes.
 
+Public exports, options, credentials, and result fields follow
+[docs/API-STABILITY.md](./docs/API-STABILITY.md). Breaking changes need a major-release plan and a
+deprecation cycle; bank-specific work should be additive.
+
+Review expectations, verdict vocabulary, and the security checklist are in
+[docs/REVIEWING.md](./docs/REVIEWING.md). The security threat model is in
+[SECURITY-THREAT-MODEL.md](./SECURITY-THREAT-MODEL.md).
+
 ## Filing issues
 
 Use the issue forms in `.github/ISSUE_TEMPLATE`. Include the package version, Node version, operating

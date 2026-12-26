@@ -1,6 +1,7 @@
 import { ilMoment } from '../helpers/dates';
-import { getDebug } from '../helpers/debug';
+import { getDebug, maskIdentifier } from '../helpers/debug';
 import { fetchGraphql, fetchPost } from '../helpers/fetch';
+import { scrapeAccounts } from '../helpers/scrape-accounts';
 import { getRawTransaction } from '../helpers/transactions';
 import {
   type Transaction as ScrapingTransaction,
@@ -81,7 +82,7 @@ type Movement = {
 
 type QueryPagination = { hasMore: boolean; cursor: string };
 
-const IDENTITY_SERVER_URL = 'https://identity.tfd-bank.com/v1/';
+const IDENTITY_SERVER_URL = 'https://identity.tfd-bank.com/v1';
 
 const GRAPHQL_API_URL = 'https://mobile.tfd-bank.com/mobile-graph/graphql';
 
@@ -107,33 +108,37 @@ export default class OneZeroScraper extends BaseScraper<ScraperSpecificCredentia
       );
     }
 
-    debug('Fetching device token');
-    const deviceTokenResponse = await fetchPost(`${IDENTITY_SERVER_URL}/devices/token`, {
-      extClientId: 'mobile',
-      os: 'Android',
-    });
+    try {
+      debug('Fetching device token');
+      const deviceTokenResponse = await fetchPost(`${IDENTITY_SERVER_URL}/devices/token`, {
+        extClientId: 'mobile',
+        os: 'Android',
+      });
 
-    const {
-      resultData: { deviceToken },
-    } = deviceTokenResponse;
+      const {
+        resultData: { deviceToken },
+      } = deviceTokenResponse;
 
-    debug(`Sending OTP to phone number ${phoneNumber}`);
+      debug(`Sending OTP to phone number ${maskIdentifier(phoneNumber)}`);
 
-    const otpPrepareResponse = await fetchPost(`${IDENTITY_SERVER_URL}/otp/prepare`, {
-      factorValue: phoneNumber,
-      deviceToken,
-      otpChannel: 'SMS_OTP',
-    });
+      const otpPrepareResponse = await fetchPost(`${IDENTITY_SERVER_URL}/otp/prepare`, {
+        factorValue: phoneNumber,
+        deviceToken,
+        otpChannel: 'SMS_OTP',
+      });
 
-    const {
-      resultData: { otpContext },
-    } = otpPrepareResponse;
+      const {
+        resultData: { otpContext },
+      } = otpPrepareResponse;
 
-    this.otpContext = otpContext;
+      this.otpContext = otpContext;
 
-    return {
-      success: true,
-    };
+      return {
+        success: true,
+      };
+    } catch (error) {
+      return createGenericError(error instanceof Error ? error.message : String(error));
+    }
   }
 
   public async getLongTermTwoFactorToken(otpCode: string): Promise<ScraperGetLongTermTwoFactorTokenResult> {
@@ -141,16 +146,20 @@ export default class OneZeroScraper extends BaseScraper<ScraperSpecificCredentia
       return createGenericError('triggerOtp was not called before calling getPermenantOtpToken()');
     }
 
-    debug('Requesting OTP token');
-    const otpVerifyResponse = await fetchPost(`${IDENTITY_SERVER_URL}/otp/verify`, {
-      otpContext: this.otpContext,
-      otpCode,
-    });
+    try {
+      debug('Requesting OTP token');
+      const otpVerifyResponse = await fetchPost(`${IDENTITY_SERVER_URL}/otp/verify`, {
+        otpContext: this.otpContext,
+        otpCode,
+      });
 
-    const {
-      resultData: { otpToken },
-    } = otpVerifyResponse;
-    return { success: true, longTermTwoFactorAuthToken: otpToken };
+      const {
+        resultData: { otpToken },
+      } = otpVerifyResponse;
+      return { success: true, longTermTwoFactorAuthToken: otpToken };
+    } catch (error) {
+      return createGenericError(error instanceof Error ? error.message : String(error));
+    }
   }
 
   private async resolveOtpToken(
@@ -193,53 +202,59 @@ export default class OneZeroScraper extends BaseScraper<ScraperSpecificCredentia
   }
 
   async login(credentials: ScraperSpecificCredentials): Promise<ScraperLoginResult> {
-    const otpTokenResult = await this.resolveOtpToken(credentials);
-    if (!otpTokenResult.success) {
-      return otpTokenResult;
+    try {
+      const otpTokenResult = await this.resolveOtpToken(credentials);
+      if (!otpTokenResult.success) {
+        return otpTokenResult;
+      }
+
+      debug('Requesting id token');
+      const getIdTokenResponse = await fetchPost(`${IDENTITY_SERVER_URL}/getIdToken`, {
+        otpSmsToken: otpTokenResult.longTermTwoFactorAuthToken,
+        email: credentials.email,
+        pass: credentials.password,
+        pinCode: '',
+      });
+
+      const {
+        resultData: { idToken },
+      } = getIdTokenResponse;
+
+      debug('Requesting session token');
+
+      const getSessionTokenResponse = await fetchPost(`${IDENTITY_SERVER_URL}/sessions/token`, {
+        idToken,
+        pass: credentials.password,
+      });
+
+      const {
+        resultData: { accessToken },
+      } = getSessionTokenResponse;
+
+      this.accessToken = accessToken;
+
+      return {
+        success: true,
+        persistentOtpToken: otpTokenResult.longTermTwoFactorAuthToken,
+      };
+    } catch (error) {
+      return createGenericError(error instanceof Error ? error.message : String(error));
     }
-
-    debug('Requesting id token');
-    const getIdTokenResponse = await fetchPost(`${IDENTITY_SERVER_URL}/getIdToken`, {
-      otpSmsToken: otpTokenResult.longTermTwoFactorAuthToken,
-      email: credentials.email,
-      pass: credentials.password,
-      pinCode: '',
-    });
-
-    const {
-      resultData: { idToken },
-    } = getIdTokenResponse;
-
-    debug('Requesting session token');
-
-    const getSessionTokenResponse = await fetchPost(`${IDENTITY_SERVER_URL}/sessions/token`, {
-      idToken,
-      pass: credentials.password,
-    });
-
-    const {
-      resultData: { accessToken },
-    } = getSessionTokenResponse;
-
-    this.accessToken = accessToken;
-
-    return {
-      success: true,
-      persistentOtpToken: otpTokenResult.longTermTwoFactorAuthToken,
-    };
   }
 
   private async fetchPortfolioMovements(portfolio: Portfolio, startDate: Date): Promise<TransactionsAccount> {
     // TODO: Find out if we need the other accounts, there seems to always be one
-    const account = portfolio.accounts[0];
-    let cursor = null;
-    const movements = [];
+    const account = portfolio.accounts.find(Boolean);
+    if (!account) {
+      throw new Error(`Portfolio ${portfolio.portfolioNum} has no accounts`);
+    }
+    let cursor: string | null = null;
+    const movements: Movement[] = [];
 
     while (!movements.length || new Date(movements[0].movementTimestamp) >= startDate) {
-      debug(`Fetching transactions for account ${portfolio.portfolioNum}...`);
-      const {
-        movements: { movements: newMovements, pagination },
-      }: { movements: { movements: Movement[]; pagination: QueryPagination } } = await fetchGraphql(
+      debug(`Fetching transactions for account ${maskIdentifier(portfolio.portfolioNum)}...`);
+      type MovementResponse = { movements?: { movements?: Array<Movement | null>; pagination?: QueryPagination } };
+      const result: MovementResponse = await fetchGraphql<MovementResponse>(
         GRAPHQL_API_URL,
         GET_MOVEMENTS,
         {
@@ -254,9 +269,19 @@ export default class OneZeroScraper extends BaseScraper<ScraperSpecificCredentia
         { authorization: `Bearer ${this.accessToken}` },
       );
 
+      const newMovements: Movement[] = (result?.movements?.movements ?? []).filter((entry): entry is Movement =>
+        Boolean(entry),
+      );
+      const pagination: QueryPagination | undefined = result?.movements?.pagination;
+      const nextCursor: string | null = pagination?.cursor ?? null;
+      if (!newMovements.length || (movements.length > 0 && nextCursor === cursor)) {
+        debug('No new movements or cursor did not advance; stopping pagination');
+        break;
+      }
+
       movements.unshift(...newMovements);
-      cursor = pagination.cursor;
-      if (!pagination.hasMore) {
+      cursor = nextCursor;
+      if (!pagination?.hasMore) {
         break;
       }
     }
@@ -277,7 +302,7 @@ export default class OneZeroScraper extends BaseScraper<ScraperSpecificCredentia
           chargedCurrency: movement.movementCurrency,
           originalAmount: +movement.movementAmount * modifier,
           originalCurrency: movement.movementCurrency,
-          description: this.sanitizeHebrew(movement.description),
+          description: this.sanitizeHebrew(movement.description ?? ''),
           processedDate: movement.movementTimestamp,
           status: TransactionStatuses.Completed,
           type: hasInstallments ? TransactionTypes.Installments : TransactionTypes.Normal,
@@ -330,19 +355,32 @@ export default class OneZeroScraper extends BaseScraper<ScraperSpecificCredentia
     const startMoment = ilMoment.max(defaultStartMoment, ilMoment(startDate));
 
     debug('Fetching account list');
-    const result = await fetchGraphql<{ customer: Customer[] }>(
+    const result = await fetchGraphql<{ customer: Array<Customer | null> }>(
       GRAPHQL_API_URL,
       GET_CUSTOMER,
       {},
       { authorization: `Bearer ${this.accessToken}` },
     );
-    const portfolios = result.customer.flatMap(customer => customer.portfolios || []);
+    if (!Array.isArray(result?.customer) || result.customer.length === 0) {
+      return createGenericError('No customer data found');
+    }
+
+    const portfolios = result.customer
+      .flatMap(customer => customer?.portfolios ?? [])
+      .filter(portfolio => (portfolio?.accounts?.filter(Boolean).length ?? 0) > 0);
+
+    const { accounts, errors } = await scrapeAccounts(
+      portfolios,
+      portfolio => this.fetchPortfolioMovements(portfolio, startMoment.toDate()),
+      { parallel: true, debugName: 'one-zero', label: portfolio => maskIdentifier(portfolio.portfolioNum) },
+    );
+    if (accounts.length === 0 && errors.length > 0) {
+      throw new Error(errors[0]);
+    }
 
     return {
       success: true,
-      accounts: await Promise.all(
-        portfolios.map(portfolio => this.fetchPortfolioMovements(portfolio, startMoment.toDate())),
-      ),
+      accounts,
     };
   }
 }

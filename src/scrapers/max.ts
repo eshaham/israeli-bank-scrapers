@@ -1,8 +1,9 @@
-import { ilMoment, type Moment } from '../helpers/dates';
+import { ilMoment, safeMoment, type Moment } from '../helpers/dates';
 import { type Page } from 'puppeteer';
 import { DOLLAR_CURRENCY, EURO_CURRENCY, SHEKEL_CURRENCY } from '../constants';
 import getAllMonthMoments from '../helpers/dates';
 import { getDebug } from '../helpers/debug';
+import { clickButton, elementPresentOnPage, waitUntilElementFound } from '../helpers/elements-interactions';
 import { fetchGetWithinPage } from '../helpers/fetch';
 import {
   filterOldTransactions,
@@ -39,7 +40,7 @@ export interface ScrapedTransaction {
 }
 
 const BASE_API_ACTIONS_URL = 'https://onlinelcapi.max.co.il';
-const HOME_PAGE_DATA_URL = `${BASE_API_ACTIONS_URL}/api/registered/getHomePageData`;
+const WEBSITE = 'https://www.max.co.il';
 const LOGIN_URL = `${BASE_API_ACTIONS_URL}/api/registered/clientcontext`;
 
 // Subset of Max's LoginStatus enum, with locally normalized names.
@@ -91,6 +92,7 @@ enum MaxPlanName {
   MonthlyCardFee = 'דמי כרטיס',
   CurrencyPocket = 'חיוב ארנק מטח',
   MonthlyChargeDistribution = 'חלוקת חיוב חודשי',
+  TransferToAccumulatingBasket = 'העברה לסל מצטבר',
 }
 
 interface HomePageCard {
@@ -113,10 +115,10 @@ interface HomePageDataResult {
 
 const categories = new Map<number, string>();
 
-function getTransactionsUrl(monthMoment: Moment) {
+export function getTransactionsUrl(monthMoment: Moment) {
   const month = monthMoment.month() + 1;
   const year = monthMoment.year();
-  const date = `${year}-${month}-01`;
+  const date = `${year}-${String(month).padStart(2, '0')}-01`;
 
   /**
    * url explanation:
@@ -140,14 +142,22 @@ interface FetchCategoryResult {
   }>;
 }
 
-async function loadHomePageData(page: Page): Promise<Map<string, HomePageCard>> {
+export async function loadHomePageData(page: Page): Promise<Map<string, HomePageCard>> {
   debug('Loading home page data for card balances');
-  const res = await fetchGetWithinPage<HomePageDataResult>(page, HOME_PAGE_DATA_URL);
   const cardMap = new Map<string, HomePageCard>();
-  if (res?.Result?.UserCards?.Cards) {
-    for (const card of res.Result.UserCards.Cards) {
-      cardMap.set(card.Last4Digits, card);
+  try {
+    const pageUrl = typeof page.url === 'function' ? page.url() : '';
+    const origin = pageUrl && new URL(pageUrl).origin === WEBSITE ? WEBSITE : BASE_API_ACTIONS_URL;
+    const res = await fetchGetWithinPage<HomePageDataResult>(page, `${origin}/api/registered/getHomePageData`);
+    if (res?.Result?.UserCards?.Cards) {
+      for (const card of res.Result.UserCards.Cards) {
+        if (card) {
+          cardMap.set(card.Last4Digits, card);
+        }
+      }
     }
+  } catch (error) {
+    debug('Failed to load home page data, continuing without card balances: %s', error);
   }
   return cardMap;
 }
@@ -158,22 +168,29 @@ function getCardBalance(card: HomePageCard): number | undefined {
   return Math.round(balance * 100) / 100;
 }
 
-function getCardBalanceDate(card: HomePageCard): string | undefined {
-  const shekelEntry = card.CycleSummary?.find(entry => entry.CurrencySymbol.includes('₪'));
+export function getCardBalanceDate(card: HomePageCard): string | undefined {
+  const shekelEntry = card?.CycleSummary?.find(entry => entry?.CurrencySymbol?.includes('₪'));
   return shekelEntry ? shekelEntry.Date : undefined;
 }
 
-async function loadCategories(page: Page) {
+export async function loadCategories(page: Page) {
   debug('Loading categories');
-  const res = await fetchGetWithinPage<FetchCategoryResult>(page, `${BASE_API_ACTIONS_URL}/api/contents/getCategories`);
-  if (res && Array.isArray(res.result)) {
-    debug(`${res.result.length} categories loaded`);
-    res.result?.forEach(({ id, name }) => categories.set(id, name));
+  try {
+    const res = await fetchGetWithinPage<FetchCategoryResult>(
+      page,
+      `${BASE_API_ACTIONS_URL}/api/contents/getCategories`,
+    );
+    if (res && Array.isArray(res.result)) {
+      debug(`${res.result.length} categories loaded`);
+      res.result?.forEach(({ id, name }) => categories.set(id, name));
+    }
+  } catch (error) {
+    debug('Failed to load categories, continuing without category names: %s', error);
   }
 }
 
-function getTransactionType(planName: string, planTypeId: number) {
-  const cleanedUpTxnTypeStr = planName.replace('\t', ' ').trim() as MaxPlanName;
+export function getTransactionType(planName: string, planTypeId: number) {
+  const cleanedUpTxnTypeStr = (planName ?? '').replace(/\s+/g, ' ').trim() as MaxPlanName;
   switch (cleanedUpTxnTypeStr) {
     case MaxPlanName.ImmediateCharge:
     case MaxPlanName.Normal:
@@ -195,6 +212,7 @@ function getTransactionType(planName: string, planTypeId: number) {
     case MaxPlanName.MonthlyCardFee:
     case MaxPlanName.CurrencyPocket:
     case MaxPlanName.MonthlyChargeDistribution:
+    case MaxPlanName.TransferToAccumulatingBasket:
       return TransactionTypes.Normal;
     case MaxPlanName.Installments:
     case MaxPlanName.Credit:
@@ -208,7 +226,9 @@ function getTransactionType(planName: string, planTypeId: number) {
         case 5:
           return TransactionTypes.Normal;
         default:
-          throw new Error(`Unknown transaction type ${cleanedUpTxnTypeStr as string}`);
+          // An unknown plan name must not abort the whole scrape, so treat it as a normal transaction
+          debug(`Unknown transaction type ${cleanedUpTxnTypeStr as string} (planTypeId ${planTypeId})`);
+          return TransactionTypes.Normal;
       }
   }
 }
@@ -261,9 +281,11 @@ export function getMemo({
   return promotion ? [memo, promotion].filter(Boolean).join(' | ') : memo;
 }
 
-function mapTransaction(rawTransaction: ScrapedTransaction, options?: ScraperOptions): Transaction {
-  const isPending = rawTransaction.paymentDate === null;
-  const processedDate = ilMoment(isPending ? rawTransaction.purchaseDate : rawTransaction.paymentDate).toISOString();
+export function mapTransaction(rawTransaction: ScrapedTransaction, options?: ScraperOptions): Transaction {
+  const isPending = !rawTransaction.paymentDate;
+  const paymentDateMoment = safeMoment(rawTransaction.paymentDate);
+  const purchaseDateMoment = safeMoment(rawTransaction.purchaseDate);
+  const processedDate = paymentDateMoment?.toISOString() ?? purchaseDateMoment?.toISOString() ?? '';
   const status = isPending ? TransactionStatuses.Pending : TransactionStatuses.Completed;
 
   const installments = getInstallmentsInfo(rawTransaction.comments);
@@ -273,13 +295,13 @@ function mapTransaction(rawTransaction: ScrapedTransaction, options?: ScraperOpt
 
   const result: Transaction = {
     type: getTransactionType(rawTransaction.planName, rawTransaction.planTypeId),
-    date: ilMoment(rawTransaction.purchaseDate).toISOString(),
+    date: purchaseDateMoment?.toISOString() ?? processedDate,
     processedDate,
     originalAmount: -rawTransaction.originalAmount,
     originalCurrency: rawTransaction.originalCurrency,
     chargedAmount: -rawTransaction.actualPaymentAmount,
     chargedCurrency: getChargedCurrency(rawTransaction.paymentCurrency),
-    description: rawTransaction.merchantName.trim(),
+    description: (rawTransaction.merchantName ?? '').trim(),
     memo: getMemo(rawTransaction),
     category: categories.get(rawTransaction?.categoryId),
     installments,
@@ -299,7 +321,7 @@ interface ScrapedTransactionsResult {
   };
 }
 
-async function fetchTransactionsForMonth(page: Page, monthMoment: Moment, options?: ScraperOptions) {
+export async function fetchTransactionsForMonth(page: Page, monthMoment: Moment, options?: ScraperOptions) {
   const url = getTransactionsUrl(monthMoment);
 
   const data = await fetchGetWithinPage<ScrapedTransactionsResult>(page, url);
@@ -307,9 +329,14 @@ async function fetchTransactionsForMonth(page: Page, monthMoment: Moment, option
 
   if (!data || !data.result) return transactionsByAccount;
 
-  data.result.transactions
-    // Filter out non-transactions without a plan type, e.g. summary rows
-    .filter(transaction => !!transaction.planName)
+  (data.result.transactions ?? [])
+    // Filter out non-transactions without a plan type, e.g. summary rows, and rows with no usable date.
+    .filter(transaction => {
+      if (!transaction?.planName || !transaction.shortCardNumber) {
+        return false;
+      }
+      return Boolean(safeMoment(transaction.purchaseDate) || safeMoment(transaction.paymentDate));
+    })
     .forEach((transaction: ScrapedTransaction) => {
       if (!transactionsByAccount[transaction.shortCardNumber]) {
         transactionsByAccount[transaction.shortCardNumber] = [];
@@ -350,7 +377,26 @@ function prepareTransactions(
   return clonedTxns;
 }
 
-async function fetchTransactions(page: Page, options: ScraperOptions) {
+export async function scrapeMonths<T>(
+  months: Moment[],
+  fetchMonth: (month: Moment) => Promise<T>,
+): Promise<{ results: T[]; errors: unknown[] }> {
+  const results: T[] = [];
+  const errors: unknown[] = [];
+
+  for (const month of months) {
+    try {
+      results.push(await fetchMonth(month));
+    } catch (error) {
+      debug('failed to fetch month %s, continuing: %s', month.format('YYYY-MM'), error);
+      errors.push(error);
+    }
+  }
+
+  return { results, errors };
+}
+
+export async function fetchTransactions(page: Page, options: ScraperOptions) {
   const futureMonthsToScrape = options.futureMonthsToScrape ?? 1;
   const defaultStartMoment = ilMoment().subtract(1, 'years');
   const startMomentLimit = ilMoment().subtract(4, 'years');
@@ -361,9 +407,13 @@ async function fetchTransactions(page: Page, options: ScraperOptions) {
   await loadCategories(page);
   const homePageCards = await loadHomePageData(page);
 
+  const { results, errors } = await scrapeMonths(allMonths, month => fetchTransactionsForMonth(page, month, options));
+  if (results.length === 0 && errors.length > 0) {
+    throw errors[0];
+  }
+
   let allResults: Record<string, Transaction[]> = {};
-  for (let i = 0; i < allMonths.length; i += 1) {
-    const result = await fetchTransactionsForMonth(page, allMonths[i], options);
+  for (const result of results) {
     allResults = addResult(allResults, result);
   }
 
@@ -383,8 +433,72 @@ async function fetchTransactions(page: Page, options: ScraperOptions) {
 
 type ScraperSpecificCredentials = { username: string; password: string };
 
+const INVALID_DETAILS = '#popupWrongDetails';
+const LOGIN_ERROR = '#popupCardHoldersLoginError';
+
+class MaxLoginBadRequest extends Error {}
+
+function websiteLogin(page: Page, credentials: ScraperSpecificCredentials): LoginOptions {
+  const loginLink = '.personal-area > a.go-to-personal-area';
+  const success = `${WEBSITE}/homepage/personal`;
+  const expired = `${WEBSITE}/renew-password`;
+  return {
+    loginUrl: `${WEBSITE}/login`,
+    waitUntil: 'domcontentloaded',
+    checkReadiness: () => waitUntilElementFound(page, loginLink, true),
+    preAction: async () => {
+      if (await elementPresentOnPage(page, '#closePopup')) await clickButton(page, '#closePopup');
+      await clickButton(page, loginLink);
+      if (await elementPresentOnPage(page, '.login-link#private')) await clickButton(page, '.login-link#private');
+      await waitUntilElementFound(page, '#login-password-link', true);
+      await clickButton(page, '#login-password-link');
+      await waitUntilElementFound(page, '#login-password.tab-pane.active app-user-login-form', true);
+      if (new URL(page.url()).origin !== WEBSITE) throw new Error('Unexpected Max login origin');
+    },
+    fields: [
+      { selector: '#user-name', value: credentials.username },
+      { selector: '#password', value: credentials.password },
+    ],
+    submitButtonSelector: 'app-user-login-form .general-button.send-me-code',
+    postAction: async () => {
+      // Background tabs may suspend animation frames while waiting for the redirect.
+      await page.waitForFunction(
+        (urls, dialogs) =>
+          urls.includes(location.href) ||
+          dialogs.some(selector => document.querySelector(selector)?.getClientRects().length),
+        { polling: 200 },
+        [success, expired],
+        [INVALID_DETAILS, LOGIN_ERROR],
+      );
+    },
+    possibleResults: {
+      [LoginResults.Success]: [success],
+      [LoginResults.ChangePassword]: [expired],
+      [LoginResults.InvalidPassword]: [
+        () => page.evaluate(selector => !!document.querySelector(selector)?.getClientRects().length, INVALID_DETAILS),
+      ],
+    },
+  };
+}
+
 class MaxScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> {
+  private useWebsite = false;
+
+  async login(credentials: ScraperSpecificCredentials) {
+    this.useWebsite = false;
+    try {
+      return await super.login(credentials);
+    } catch (error) {
+      if (!(error instanceof MaxLoginBadRequest) || !this.options.optInFeatures?.includes('max:websiteLoginFallback')) {
+        throw error;
+      }
+      this.useWebsite = true;
+      return super.login(credentials);
+    }
+  }
+
   getLoginOptions(credentials: ScraperSpecificCredentials): LoginOptions {
+    if (this.useWebsite) return websiteLogin(this.page, credentials);
     let version = '';
     let loginResult: { code: number; status?: number; loginCode?: number } | undefined;
     return {
@@ -409,8 +523,9 @@ class MaxScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> {
         version = context.version || '';
       },
       submitButtonSelector: async () => {
-        loginResult = await this.page.evaluate(
+        const result = await this.page.evaluate(
           async ({ baseUrl, credentials, version }) => {
+            const badRequest = Symbol();
             let token: string | null = null;
             let sessionId = crypto.randomUUID();
             const correlationId = crypto.randomUUID();
@@ -432,6 +547,7 @@ class MaxScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> {
                 headers,
                 body: JSON.stringify(body),
               });
+              if (path === 'login' && response.status === 400) return badRequest;
               if (!response.ok) throw new Error(`Max API login request failed (${response.status})`);
               token = response.headers.get('Token');
               if (response.status === 204) return null;
@@ -447,6 +563,7 @@ class MaxScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> {
               password: credentials.password,
               id: null,
             });
+            if (response === badRequest) return null;
             return {
               code: response.ReturnCode,
               status: response.Result?.LoginStatus,
@@ -455,6 +572,8 @@ class MaxScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> {
           },
           { baseUrl: BASE_API_ACTIONS_URL, credentials, version },
         );
+        if (result === null) throw new MaxLoginBadRequest('Max API login request failed (400)');
+        loginResult = result as { code: number; status?: number; loginCode?: number };
       },
       postAction: async () => {},
       possibleResults: {

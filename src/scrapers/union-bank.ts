@@ -1,6 +1,7 @@
-import { ilMoment, type Moment } from '../helpers/dates';
+import { parseDateOrFallback, ilMoment, type Moment } from '../helpers/dates';
 import { type Page } from 'puppeteer';
 import { SHEKEL_CURRENCY } from '../constants';
+import { parseAmount } from '../helpers/amounts';
 import {
   clickButton,
   dropdownElements,
@@ -44,11 +45,6 @@ function createLoginFields(credentials: ScraperSpecificCredentials) {
   ];
 }
 
-function getAmountData(amountStr: string) {
-  const amountStrCopy = amountStr.replace(',', '');
-  return parseFloat(amountStrCopy);
-}
-
 interface ScrapedTransaction {
   credit: string;
   debit: string;
@@ -60,14 +56,23 @@ interface ScrapedTransaction {
 }
 
 function getTxnAmount(txn: ScrapedTransaction) {
-  const credit = getAmountData(txn.credit);
-  const debit = getAmountData(txn.debit);
+  const credit = parseAmount(txn.credit);
+  const debit = parseAmount(txn.debit);
   return (Number.isNaN(credit) ? 0 : credit) - (Number.isNaN(debit) ? 0 : debit);
 }
 
-function convertTransactions(txns: ScrapedTransaction[], options?: ScraperOptions): Transaction[] {
-  return txns.map(txn => {
-    const convertedDate = ilMoment(txn.date, DATE_FORMAT).toISOString();
+export function convertTransactions(
+  txns: ScrapedTransaction[] | null | undefined,
+  options?: ScraperOptions,
+): Transaction[] {
+  return (txns ?? []).flatMap(txn => {
+    if (!txn) {
+      return [];
+    }
+    const convertedDate = parseDateOrFallback(txn.date, DATE_FORMAT);
+    if (!convertedDate) {
+      return [];
+    }
     const convertedAmount = getTxnAmount(txn);
     const result: Transaction = {
       type: TransactionTypes.Normal,
@@ -86,7 +91,7 @@ function convertTransactions(txns: ScrapedTransaction[], options?: ScraperOption
       result.rawTransaction = getRawTransaction(txn);
     }
 
-    return result;
+    return [result];
   });
 }
 
@@ -158,9 +163,9 @@ function handleTransactionRow(
   }
 }
 
-async function getTransactionsTableHeaders(page: Page, tableTypeId: string) {
-  const headersMap: Record<string, any> = [];
-  const headersObjs = await pageEvalAll(page, `#WorkSpaceBox #${tableTypeId} tr[class='header'] th`, null, ths => {
+export async function getTransactionsTableHeaders(page: Page, tableTypeId: string) {
+  const headersMap: Record<string, any> = {};
+  const headersObjs = await pageEvalAll(page, `#WorkSpaceBox #${tableTypeId} tr[class='header'] th`, [], ths => {
     return ths.map((th, index) => ({
       text: (th as HTMLElement).innerText.trim(),
       index,
@@ -199,15 +204,15 @@ async function extractTransactionsFromTable(
   return txns;
 }
 
-async function isNoTransactionInDateRangeError(page: Page) {
+async function getAccountErrorMessage(page: Page): Promise<string | null> {
   const hasErrorInfoElement = await elementPresentOnPage(page, `.${ERROR_MESSAGE_CLASS}`);
-  if (hasErrorInfoElement) {
-    const errorText = await page.$eval(`.${ERROR_MESSAGE_CLASS}`, errorElement => {
-      return (errorElement as HTMLElement).innerText;
-    });
-    return errorText.trim() === NO_TRANSACTION_IN_DATE_RANGE_TEXT;
+  if (!hasErrorInfoElement) {
+    return null;
   }
-  return false;
+  const errorText = await page.$eval(`.${ERROR_MESSAGE_CLASS}`, errorElement => {
+    return (errorElement as HTMLElement).innerText;
+  });
+  return errorText.trim();
 }
 
 async function chooseAccount(page: Page, accountId: string) {
@@ -225,12 +230,12 @@ async function searchByDates(page: Page, startDate: Moment) {
   await waitForNavigation(page);
 }
 
-async function getAccountNumber(page: Page) {
-  const selectedSnifAccount = await page.$eval('#ddlAccounts_m_ddl option[selected="selected"]', option => {
+export async function getAccountNumber(page: Page) {
+  const selectedSnifAccount = await page.$eval('#ddlAccounts_m_ddl option:checked', option => {
     return (option as HTMLElement).innerText;
   });
 
-  return selectedSnifAccount.replace('/', '_');
+  return selectedSnifAccount.replace('/', '_').trim();
 }
 
 async function expandTransactionsTable(page: Page) {
@@ -255,15 +260,18 @@ async function scrapeTransactionsFromTable(page: Page, options?: ScraperOptions)
   return convertTransactions(txns, options);
 }
 
-async function getAccountTransactions(page: Page, options?: ScraperOptions): Promise<Transaction[]> {
+export async function getAccountTransactions(page: Page, options?: ScraperOptions): Promise<Transaction[]> {
   await Promise.race([
     waitUntilElementFound(page, `#${COMPLETED_TRANSACTIONS_TABLE_ID}`, false),
     waitUntilElementFound(page, `.${ERROR_MESSAGE_CLASS}`, false),
   ]);
 
-  const noTransactionInRangeError = await isNoTransactionInDateRangeError(page);
-  if (noTransactionInRangeError) {
-    return [];
+  const accountError = await getAccountErrorMessage(page);
+  if (accountError !== null) {
+    if (accountError === NO_TRANSACTION_IN_DATE_RANGE_TEXT) {
+      return [];
+    }
+    throw new Error(`Error while fetching transactions: ${accountError}`);
   }
 
   await expandTransactionsTable(page);
