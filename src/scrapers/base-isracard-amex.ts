@@ -421,7 +421,7 @@ function getBitTransferRecipient(
 
   const isBitTransfer = [bean.supplierName, bean.sector, transaction.description].some(value => {
     const text = value?.trim() ?? '';
-    return /\bbit\b/i.test(text) || /(^|\s)[במ]?ביט(\s|$)/.test(text);
+    return /\bbit\b/i.test(text) || /(^|[^\p{L}])[במ]?ביט($|[^\p{L}])/u.test(text);
   });
   return isBitTransfer ? recipient : undefined;
 }

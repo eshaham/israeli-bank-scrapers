@@ -147,7 +147,7 @@ describe('Isracard Bit transfer recipient memo opt-in', () => {
   });
 
   test('recognizes Hebrew-only Bit descriptions', async () => {
-    for (const description of ['העברה בביט', 'העברה מביט']) {
+    for (const description of ['העברה בביט', 'העברה מביט', 'העברה ל-ביט.', 'העברה ביט']) {
       const hebrewOnly = {
         PirteyIska_204Bean: {
           sector: 'העברת כספים ביט',
