@@ -67,6 +67,10 @@ enum MaxReturnCode {
   Success = 0,
 }
 
+// The login form on the Max website has maxlength="14", so longer passwords are cut there without notice.
+// The API does not cut them: it rejects a longer password with an empty HTTP 400.
+const MAX_PASSWORD_LENGTH = 14;
+
 enum MaxPlanName {
   Normal = 'רגילה',
   ImmediateCharge = 'חיוב עסקות מיידי',
@@ -453,7 +457,11 @@ class MaxScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> {
               loginCode: response.Result?.LoginCode,
             };
           },
-          { baseUrl: BASE_API_ACTIONS_URL, credentials, version },
+          {
+            baseUrl: BASE_API_ACTIONS_URL,
+            credentials: { ...credentials, password: credentials.password.slice(0, MAX_PASSWORD_LENGTH) },
+            version,
+          },
         );
       },
       postAction: async () => {},

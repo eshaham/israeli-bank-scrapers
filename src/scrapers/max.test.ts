@@ -42,6 +42,21 @@ describe('Max scraper', () => {
     },
   );
 
+  test.each([
+    [20, 14],
+    [14, 14],
+    [8, 8],
+  ])('sends a password of %i characters as %i, like the login form on the website', async (length, expected) => {
+    const scraper = new MaxScraper({ companyId: CompanyTypes.max, startDate: new Date('2026-01-01') });
+    const evaluate = jest.fn().mockResolvedValue({ code: 0, status: 0, loginCode: 0 });
+    Object.defineProperty(scraper, 'page', { value: { evaluate } });
+    const typed = 'abcdefghijklmnopqrst'.slice(0, length);
+    const options = scraper.getLoginOptions({ username: 'user', password: typed });
+    if (typeof options.submitButtonSelector !== 'function') throw new Error('Expected API login action');
+    await options.submitButtonSelector();
+    expect(evaluate.mock.calls[0][1].credentials).toEqual({ username: 'user', password: typed.slice(0, expected) });
+  });
+
   maybeTestCompanyAPI(COMPANY_ID, config => config.companyAPI.invalidPassword)(
     'should fail on invalid user/password"',
     async () => {
