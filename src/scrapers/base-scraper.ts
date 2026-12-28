@@ -1,6 +1,6 @@
 import { EventEmitter } from 'events';
-import moment from 'moment-timezone';
 import { type CompanyTypes, ScraperProgressTypes } from '../definitions';
+import { getDebug } from '../helpers/debug';
 import { TimeoutError } from '../helpers/waiting';
 import { createGenericError, createTimeoutError } from './errors';
 import {
@@ -14,6 +14,19 @@ import {
 } from './interface';
 
 const SCRAPE_PROGRESS = 'SCRAPE_PROGRESS';
+const debug = getDebug('base-scraper');
+
+function isTimeoutError(error: unknown): boolean {
+  return error instanceof TimeoutError || (error instanceof Error && error.name === 'TimeoutError');
+}
+
+function createErrorResult(error: unknown): ScraperScrapingResult {
+  const message = error instanceof Error ? error.message : String(error);
+  if (isTimeoutError(error)) {
+    return createTimeoutError(message);
+  }
+  return createGenericError(message);
+}
 
 export class BaseScraper<TCredentials extends ScraperCredentials> implements Scraper<TCredentials> {
   private eventEmitter = new EventEmitter();
@@ -23,42 +36,51 @@ export class BaseScraper<TCredentials extends ScraperCredentials> implements Scr
   // eslint-disable-next-line  @typescript-eslint/require-await
   async initialize() {
     this.emitProgress(ScraperProgressTypes.Initializing);
-    moment.tz.setDefault('Asia/Jerusalem');
   }
 
   async scrape(credentials: TCredentials): Promise<ScraperScrapingResult> {
     this.emitProgress(ScraperProgressTypes.StartScraping);
-    await this.initialize();
 
-    let loginResult;
+    let scrapeResult: ScraperScrapingResult = createGenericError('Scrape did not complete');
+    let initialized = false;
+
     try {
-      loginResult = await this.login(credentials);
+      await this.initialize();
+      initialized = true;
     } catch (e) {
-      loginResult =
-        e instanceof TimeoutError ? createTimeoutError((e as Error).message) : createGenericError((e as Error).message);
+      scrapeResult = createErrorResult(e);
     }
 
-    let scrapeResult;
-    if (loginResult.success) {
+    if (initialized) {
+      let loginResult: ScraperLoginResult | undefined;
       try {
-        scrapeResult = await this.fetchData();
+        loginResult = await this.login(credentials);
       } catch (e) {
-        scrapeResult =
-          e instanceof TimeoutError
-            ? createTimeoutError((e as Error).message)
-            : createGenericError((e as Error).message);
+        loginResult = createErrorResult(e);
       }
-    } else {
-      scrapeResult = loginResult;
+
+      if (!loginResult) {
+        scrapeResult = createGenericError('login() returned no result');
+      } else if (loginResult.success) {
+        try {
+          const fetchResult = await this.fetchData();
+          scrapeResult = fetchResult || createGenericError('fetchData() returned no result');
+        } catch (e) {
+          scrapeResult = createErrorResult(e);
+        }
+      } else {
+        scrapeResult = loginResult;
+      }
     }
 
     try {
-      const success = scrapeResult && scrapeResult.success === true;
-      await this.terminate(success);
+      await this.terminate(scrapeResult.success === true);
     } catch (e) {
-      scrapeResult = createGenericError((e as Error).message);
+      // A cleanup failure must never replace an already collected result.
+      debug(`terminate() failed: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      this.emitProgress(ScraperProgressTypes.EndScraping);
     }
-    this.emitProgress(ScraperProgressTypes.EndScraping);
 
     return scrapeResult;
   }
@@ -96,7 +118,10 @@ export class BaseScraper<TCredentials extends ScraperCredentials> implements Scr
     this.eventEmitter.emit(eventName, this.options.companyId, payload);
   }
 
-  onProgress(func: (companyId: CompanyTypes, payload: { type: ScraperProgressTypes }) => void) {
+  onProgress(func: (companyId: CompanyTypes, payload: { type: ScraperProgressTypes }) => void): () => void {
     this.eventEmitter.on(SCRAPE_PROGRESS, func);
+    return () => {
+      this.eventEmitter.off(SCRAPE_PROGRESS, func);
+    };
   }
 }

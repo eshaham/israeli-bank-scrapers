@@ -5,7 +5,7 @@ import { clickButton, fillInput, waitUntilElementFound } from '../helpers/elemen
 import { getCurrentUrl, waitForNavigation } from '../helpers/navigation';
 import { BaseScraper } from './base-scraper';
 import { ScraperErrorTypes } from './errors';
-import { type ScraperCredentials, type ScraperScrapingResult } from './interface';
+import { type ScraperCredentials, type ScraperLoginResult, type ScraperScrapingResult } from './interface';
 
 const debug = getDebug('base-scraper-with-browser');
 
@@ -25,7 +25,7 @@ export type LoginResults =
   | LoginBaseResults;
 
 export type PossibleLoginResults = {
-  [key in LoginResults]?: (string | RegExp | ((options?: { page?: Page }) => Promise<boolean>))[];
+  [key in LoginResults]?: (string | RegExp | ((options?: { page?: Page; value?: string }) => Promise<boolean>))[];
 };
 
 export interface LoginOptions {
@@ -40,11 +40,13 @@ export interface LoginOptions {
   waitUntil?: PuppeteerLifeCycleEvent;
 }
 
-async function getKeyByValue(object: PossibleLoginResults, value: string, page: Page): Promise<LoginResults> {
-  const keys = Object.keys(object);
+export async function getKeyByValue(object: PossibleLoginResults, value: string, page: Page): Promise<LoginResults> {
+  const keys = Object.keys(object) as LoginResults[];
   for (const key of keys) {
-    // @ts-ignore
     const conditions = object[key];
+    if (!conditions) {
+      continue;
+    }
 
     for (const condition of conditions) {
       let result = false;
@@ -58,7 +60,6 @@ async function getKeyByValue(object: PossibleLoginResults, value: string, page: 
       }
 
       if (result) {
-        // @ts-ignore
         return Promise.resolve(key);
       }
     }
@@ -71,6 +72,7 @@ function createGeneralError(): ScraperScrapingResult {
   return {
     success: false,
     errorType: ScraperErrorTypes.General,
+    errorMessage: 'Missing credentials or browser page',
   };
 }
 
@@ -101,21 +103,19 @@ class BaseScraperWithBrowser<TCredentials extends ScraperCredentials> extends Ba
   async initialize() {
     await super.initialize();
     debug('initialize scraper');
-    this.emitProgress(ScraperProgressTypes.Initializing);
 
     const page = await this.initializePage();
-    await page.setCacheEnabled(false); // Clear cache and avoid 300's response status
-
-    if (!page) {
-      debug('failed to initiate a browser page, exit');
-      return;
-    }
-
     this.page = page;
 
-    this.cleanups.push(() => page.close());
+    // Register the page cleanup before any page operation can fail, so a partial
+    // initialization still closes the page that was already created.
+    this.cleanups.push(async () => {
+      await page.close();
+    });
 
-    if (this.options.defaultTimeout) {
+    await page.setCacheEnabled(false); // Clear cache and avoid 300's response status
+
+    if (this.options.defaultTimeout !== undefined) {
       this.page.setDefaultTimeout(this.options.defaultTimeout);
     }
 
@@ -170,6 +170,9 @@ class BaseScraperWithBrowser<TCredentials extends ScraperCredentials> extends Ba
       headless,
       executablePath,
       args,
+      // puppeteer adds --enable-automation by default, which puts Chrome into an "automated" mode that
+      // bot-detection systems (e.g. Isracard) pick up on.
+      ignoreDefaultArgs: ['--enable-automation'],
       timeout,
     });
 
@@ -192,25 +195,28 @@ class BaseScraperWithBrowser<TCredentials extends ScraperCredentials> extends Ba
     waitUntil: PuppeteerLifeCycleEvent | undefined = 'load',
     retries = this.options.navigationRetryCount ?? 0,
   ): Promise<void> {
-    const response = await this.page?.goto(url, { waitUntil });
-    if (response === null) {
-      // note: response will be null when navigating to same url while changing the hash part.
-      // the condition below will always accept null as valid result.
-      return;
-    }
-
-    if (!response) {
-      throw new Error(`Error while trying to navigate to url ${url}, response is undefined`);
-    }
-
-    if (!response.ok()) {
-      const status = response.status();
-      if (retries > 0) {
-        debug(`Failed to navigate to url ${url}, status code: ${status}, retrying ${retries} more times`);
-        await this.navigateTo(url, waitUntil, retries - 1);
-      } else {
-        throw new Error(`Failed to navigate to url ${url}, status code: ${status}`);
+    try {
+      const response = await this.page?.goto(url, { waitUntil });
+      if (response === null) {
+        // note: response will be null when navigating to same url while changing the hash part.
+        // the condition below will always accept null as valid result.
+        return;
       }
+
+      if (!response) {
+        throw new Error(`Error while trying to navigate to url ${url}, response is undefined`);
+      }
+
+      if (!response.ok()) {
+        throw new Error(`Failed to navigate to url ${url}, status code: ${response.status()}`);
+      }
+    } catch (error) {
+      if (retries > 0) {
+        debug(`Failed to navigate to url ${url}, retrying ${retries} more times. Error: ${(error as Error).message}`);
+        await this.navigateTo(url, waitUntil, retries - 1);
+        return;
+      }
+      throw error;
     }
   }
 
@@ -232,7 +238,7 @@ class BaseScraperWithBrowser<TCredentials extends ScraperCredentials> extends Ba
     }
   }
 
-  async login(credentials: ScraperCredentials): Promise<ScraperScrapingResult> {
+  async login(credentials: ScraperCredentials): Promise<ScraperLoginResult> {
     if (!credentials || !this.page) {
       return createGeneralError();
     }
@@ -286,23 +292,27 @@ class BaseScraperWithBrowser<TCredentials extends ScraperCredentials> extends Ba
     return this.handleLoginResult(loginResult);
   }
 
-  async terminate(_success: boolean) {
-    debug(`terminating browser with success = ${_success}`);
+  async terminate(success: boolean) {
+    debug(`terminating browser with success = ${success}`);
     this.emitProgress(ScraperProgressTypes.Terminating);
 
-    if (!_success && !!this.options.storeFailureScreenShotPath) {
+    if (!success && this.options.storeFailureScreenShotPath && this.page) {
       debug(`create a snapshot before terminated in ${this.options.storeFailureScreenShotPath}`);
-      await this.page.screenshot({
-        path: this.options.storeFailureScreenShotPath,
-        fullPage: true,
-      });
+      try {
+        await this.page.screenshot({
+          path: this.options.storeFailureScreenShotPath,
+          fullPage: true,
+        });
+      } catch (e) {
+        debug(`failed to store failure screenshot: ${(e as Error).message}`);
+      }
     }
 
     await Promise.all(this.cleanups.reverse().map(safeCleanup));
     this.cleanups = [];
   }
 
-  private handleLoginResult(loginResult: LoginResults) {
+  private handleLoginResult(loginResult: LoginResults): ScraperLoginResult {
     switch (loginResult) {
       case LoginResults.Success:
         this.emitProgress(ScraperProgressTypes.LoginSuccess);
@@ -323,6 +333,14 @@ class BaseScraperWithBrowser<TCredentials extends ScraperCredentials> extends Ba
         return {
           success: false,
           errorType: ScraperErrorTypes.ChangePassword,
+          errorMessage: 'Password change is required',
+        };
+      case LoginResults.AccountBlocked:
+        this.emitProgress(ScraperProgressTypes.LoginFailed);
+        return {
+          success: false,
+          errorType: ScraperErrorTypes.AccountBlocked,
+          errorMessage: 'Account is blocked',
         };
       default:
         throw new Error(`unexpected login result "${loginResult}"`);

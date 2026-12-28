@@ -1,4 +1,4 @@
-import moment from 'moment';
+import { ilMoment, safeMoment } from '../helpers/dates';
 import { type Page } from 'puppeteer';
 import {
   DOLLAR_CURRENCY,
@@ -8,6 +8,7 @@ import {
   SHEKEL_CURRENCY,
   SHEKEL_CURRENCY_SYMBOL,
 } from '../constants';
+import { parseAmount } from '../helpers/amounts';
 import { getDebug } from '../helpers/debug';
 import { pageEval, pageEvalAll, waitUntilElementFound } from '../helpers/elements-interactions';
 import { getRawTransaction, filterOldTransactions } from '../helpers/transactions';
@@ -30,42 +31,54 @@ interface ScrapedTransaction {
   identifier: string;
 }
 
-function getAmountData(amountStr: string) {
-  const amountStrCln = amountStr.replace(',', '');
+export function getAmountData(amountStr: string) {
+  const amountStrCln = amountStr.trim();
   let currency: string | null = null;
   let amount: number | null = null;
   if (amountStrCln.includes(SHEKEL_CURRENCY_SYMBOL)) {
-    amount = parseFloat(amountStrCln.replace(SHEKEL_CURRENCY_SYMBOL, ''));
+    amount = parseAmount(amountStrCln.replace(SHEKEL_CURRENCY_SYMBOL, ''));
     currency = SHEKEL_CURRENCY;
   } else if (amountStrCln.includes(DOLLAR_CURRENCY_SYMBOL)) {
-    amount = parseFloat(amountStrCln.replace(DOLLAR_CURRENCY_SYMBOL, ''));
+    amount = parseAmount(amountStrCln.replace(DOLLAR_CURRENCY_SYMBOL, ''));
     currency = DOLLAR_CURRENCY;
   } else if (amountStrCln.includes(EURO_CURRENCY_SYMBOL)) {
-    amount = parseFloat(amountStrCln.replace(EURO_CURRENCY_SYMBOL, ''));
+    amount = parseAmount(amountStrCln.replace(EURO_CURRENCY_SYMBOL, ''));
     currency = EURO_CURRENCY;
   } else {
-    const parts = amountStrCln.split(' ');
-    [currency] = parts;
-    amount = parseFloat(parts[1]);
+    const [currencyPart, ...amountParts] = amountStrCln.split(/\s+/);
+    currency = currencyPart;
+    amount = parseAmount(amountParts.join(''));
   }
 
   return {
-    amount,
+    amount: amount ?? Number.NaN,
     currency,
   };
 }
 
-function convertTransactions(txns: ScrapedTransaction[], options?: ScraperOptions): Transaction[] {
+export function parseBalance(balance: string | null): number | undefined {
+  if (!balance) {
+    return undefined;
+  }
+  const { amount } = getAmountData(balance);
+  return Number.isNaN(amount) ? undefined : amount;
+}
+
+export function convertTransactions(txns: ScrapedTransaction[], options?: ScraperOptions): Transaction[] {
   debug(`convert ${txns.length} raw transactions to official Transaction structure`);
-  return txns.map(txn => {
+  return (txns ?? []).flatMap(txn => {
+    const txnProcessedDate = txn?.date ? safeMoment(txn.date, DATE_FORMAT) : undefined;
+    if (!txnProcessedDate) {
+      return [];
+    }
     const chargedAmountTuple = getAmountData(txn.chargedAmount || '');
-    const txnProcessedDate = moment(txn.date, DATE_FORMAT);
+    const convertedDate = txnProcessedDate.toISOString();
 
     const result: Transaction = {
       type: TransactionTypes.Normal,
       status: TransactionStatuses.Completed,
-      date: txnProcessedDate.toISOString(),
-      processedDate: txnProcessedDate.toISOString(),
+      date: convertedDate,
+      processedDate: convertedDate,
       originalAmount: chargedAmountTuple.amount,
       originalCurrency: chargedAmountTuple.currency,
       chargedAmount: chargedAmountTuple.amount,
@@ -79,20 +92,25 @@ function convertTransactions(txns: ScrapedTransaction[], options?: ScraperOption
       result.rawTransaction = getRawTransaction(txn);
     }
 
-    return result;
+    return [result];
   });
+}
+
+export function parseAccountNumber(accountNumber: string | null): string {
+  return accountNumber?.trim() || '';
 }
 
 async function fetchTransactions(page: Page, options: ScraperOptions) {
   await page.goto(CARD_URL);
   await waitUntilElementFound(page, '.react-loading.hide', false);
-  const defaultStartMoment = moment().subtract(1, 'years');
+  const defaultStartMoment = ilMoment().subtract(1, 'years');
   const startDate = options.startDate || defaultStartMoment.toDate();
-  const startMoment = moment.max(defaultStartMoment, moment(startDate));
+  const startMoment = ilMoment.max(defaultStartMoment, ilMoment(startDate));
 
-  const accountNumber = await pageEval(page, '.wallet-details div:nth-of-type(2)', null, element => {
+  const rawAccountNumber = await pageEval(page, '.wallet-details div:nth-of-type(2)', null, element => {
     return (element as any).innerText.replace('מספר כרטיס ', '');
   });
+  const accountNumber = parseAccountNumber(rawAccountNumber);
 
   const balance = await pageEval(page, '.wallet-details div:nth-of-type(4) > span:nth-of-type(2)', null, element => {
     return (element as any).innerText;
@@ -138,7 +156,7 @@ async function fetchTransactions(page: Page, options: ScraperOptions) {
 
   return {
     accountNumber,
-    balance: getAmountData(balance).amount,
+    balance: parseBalance(balance),
     txns,
   };
 }
@@ -147,7 +165,13 @@ function getPossibleLoginResults(): PossibleLoginResults {
   const urls: PossibleLoginResults = {};
   urls[LoginResults.Success] = [SUCCESS_URL];
   urls[LoginResults.ChangePassword] = []; // TODO
-  urls[LoginResults.InvalidPassword] = []; // TODO
+  urls[LoginResults.InvalidPassword] = [
+    async options => {
+      const page = options?.page;
+      if (!page) return false;
+      return !!(await page.$('.custom-input-error-label'));
+    },
+  ];
   urls[LoginResults.UnknownError] = []; // TODO
   return urls;
 }
@@ -174,10 +198,11 @@ class BeyahadBishvilhaScraper extends BaseScraperWithBrowser<ScraperSpecificCred
       loginUrl: LOGIN_URL,
       fields: createLoginFields(credentials),
       submitButtonSelector: async () => {
-        const button = await this.page.$('xpath//button[contains(., "התחבר")]');
-        if (button) {
-          await button.click();
+        const button = await this.page.$('xpath=//button[contains(., "התחבר")]');
+        if (!button) {
+          throw new Error('Login submit button not found');
         }
+        await button.click();
       },
       possibleResults: getPossibleLoginResults(),
     };

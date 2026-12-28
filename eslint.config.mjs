@@ -5,7 +5,7 @@ import eslintConfigPrettier from 'eslint-config-prettier';
 
 export default tseslint.config(
   {
-    ignores: ['lib/**', 'node_modules/**', '**/.eslintrc.js'],
+    ignores: ['lib/**', 'coverage/**', 'node_modules/**', '**/.eslintrc.js'],
   },
 
   // Main config for all TS source files
@@ -55,6 +55,31 @@ export default tseslint.config(
       'eqeqeq': ['error', 'always', { null: 'ignore' }],
       'no-eval': 'error',
       'no-implied-eval': 'off',
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: 'moment',
+              message: 'Use ilMoment from src/helpers/dates.ts to avoid changing the host timezone.',
+            },
+            {
+              name: 'moment-timezone',
+              message: 'Use ilMoment from src/helpers/dates.ts to avoid changing the host timezone.',
+            },
+            {
+              name: 'moment/moment',
+              message: 'Use ilMoment from src/helpers/dates.ts to avoid changing the host timezone.',
+            },
+          ],
+          patterns: [
+            {
+              group: ['moment/*'],
+              message: 'Use ilMoment from src/helpers/dates.ts to avoid changing the host timezone.',
+            },
+          ],
+        },
+      ],
       'no-throw-literal': 'off',
       'no-unused-expressions': 'off',
       'no-return-assign': ['error', 'always'],
@@ -109,13 +134,22 @@ export default tseslint.config(
     },
   },
 
+  // The timezone wrapper is the only place allowed to import moment directly
+  {
+    files: ['src/helpers/dates.ts'],
+    rules: {
+      'no-restricted-imports': 'off',
+    },
+  },
+
   // Test file overrides
   {
-    files: ['src/tests/**/*.ts'],
+    files: ['src/tests/**/*.ts', 'src/**/*.test.ts'],
     rules: {
       'import-x/no-extraneous-dependencies': 'off',
       '@typescript-eslint/no-require-imports': 'off',
       'no-console': 'off',
+      'no-restricted-imports': 'off',
     },
   },
 );

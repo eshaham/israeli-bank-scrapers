@@ -1,12 +1,13 @@
-import moment from 'moment';
-import { type HTTPRequest, type Frame, type Page } from 'puppeteer';
+import { ilMoment, type Moment } from '../helpers/dates';
+import { type HTTPRequest, type HTTPResponse, type Frame, type Page } from 'puppeteer';
 import { getDebug } from '../helpers/debug';
 import { clickButton, elementPresentOnPage, pageEval, waitUntilElementFound } from '../helpers/elements-interactions';
 import { fetchPost } from '../helpers/fetch';
 import { getCurrentUrl, waitForNavigation } from '../helpers/navigation';
+import { scrapeAccounts } from '../helpers/scrape-accounts';
 import { getFromSessionStorage } from '../helpers/storage';
 import { filterOldTransactions, getRawTransaction } from '../helpers/transactions';
-import { waitUntil } from '../helpers/waiting';
+import { sleep, waitUntil } from '../helpers/waiting';
 import {
   CardType,
   TransactionStatuses,
@@ -34,22 +35,28 @@ const FRAMES_REQUEST_ENDPOINT = 'https://api.cal-online.co.il/Frames/api/Frames/
 const PENDING_TRANSACTIONS_REQUEST_ENDPOINT =
   'https://api.cal-online.co.il/Transactions/api/approvals/getClearanceRequests';
 const SSO_AUTHORIZATION_REQUEST_ENDPOINT = 'https://connect.cal-online.co.il/col-rest/calconnect/authentication/SSO';
+const AUTHENTICATION_REQUEST_PREFIX = 'https://connect.cal-online.co.il/col-rest/calconnect/authentication/';
+const API_BASE_URL = 'https://api.cal-online.co.il/';
+const INIT_REQUEST_ENDPOINT = `${API_BASE_URL}Authentication/api/account/init`;
 
 const InvalidPasswordMessage = 'שם המשתמש או הסיסמה שהוזנו שגויים';
 const ChangePasswordMessage = 'להחליף סיסמה';
 const ChangePasswordSubtitle = 'הגיע הזמן לסיסמה חדשה';
 const ChangePasswordUrl = '/change-password';
+const PasswordLoginTabSelector = '[role="tab"][alt="כניסה עם שם משתמש"], #regular-login';
+const CARD_FETCH_DELAY_MS = 300;
 
 const debug = getDebug('visa-cal');
 
-enum TrnTypeCode {
+export enum TrnTypeCode {
   regular = '5',
   credit = '6',
   installments = '8',
   standingOrder = '9',
+  debit = '41',
 }
 
-interface ScrapedTransaction {
+export interface ScrapedTransaction {
   amtBeforeConvAndIndex: number;
   branchCodeDesc: string;
   cashAccManagerName: null;
@@ -93,7 +100,7 @@ interface ScrapedTransaction {
   walletProviderDesc: '';
   earlyPaymentInd: boolean;
 }
-interface ScrapedPendingTransaction {
+export interface ScrapedPendingTransaction {
   merchantID: string;
   merchantName: string;
   trnPurchaseDate: string;
@@ -120,12 +127,12 @@ interface InitResponse {
     }[];
   };
 }
-type CurrencySymbol = string;
-interface CardTransactionDetailsError {
+export type CurrencySymbol = string;
+export interface CardTransactionDetailsError {
   title: string;
   statusCode: number;
 }
-interface CardTransactionDetails extends CardTransactionDetailsError {
+export interface CardTransactionDetails extends CardTransactionDetailsError {
   result: {
     bankAccounts: {
       bankAccountNum: string;
@@ -156,7 +163,7 @@ interface CardTransactionDetails extends CardTransactionDetailsError {
   statusDescription: string;
   statusTitle: string;
 }
-interface CardPendingTransactionDetails extends CardTransactionDetailsError {
+export interface CardPendingTransactionDetails extends CardTransactionDetailsError {
   result: {
     cardsList: {
       cardUniqueID: string;
@@ -199,6 +206,14 @@ function isAuthModule(result: any): result is AuthModule {
   return Boolean(result?.auth?.calConnectToken && String(result.auth.calConnectToken).trim());
 }
 
+export function isCalApiAuthorizationRequest(url: string, authorization: string | undefined): boolean {
+  return url.startsWith(API_BASE_URL) && /^CALAuthScheme\s+\S+/.test(String(authorization || '').trim());
+}
+
+export function isInitResponse(result: unknown): result is InitResponse {
+  return Array.isArray((result as InitResponse | undefined)?.result?.cards);
+}
+
 function authModuleOrUndefined(result: any): AuthModule | undefined {
   return isAuthModule(result) ? result : undefined;
 }
@@ -206,7 +221,8 @@ function authModuleOrUndefined(result: any): AuthModule | undefined {
 function isPending(
   transaction: ScrapedTransaction | ScrapedPendingTransaction,
 ): transaction is ScrapedPendingTransaction {
-  return (transaction as ScrapedTransaction).debCrdDate === undefined; // an arbitrary field that only appears in a completed transaction
+  // `debCrdDate` only exists on completed transactions; treat missing/null/empty as pending
+  return !(transaction as ScrapedTransaction).debCrdDate;
 }
 
 function isCardTransactionDetails(
@@ -269,6 +285,29 @@ async function hasInvalidPasswordError(page: Page) {
   return errorMessage === InvalidPasswordMessage;
 }
 
+async function isInvalidPasswordResponse(response: HTTPResponse): Promise<boolean> {
+  if (
+    !response.url().startsWith(AUTHENTICATION_REQUEST_PREFIX) ||
+    response.request().method() !== 'POST' ||
+    ![400, 401].includes(response.status())
+  ) {
+    return false;
+  }
+  let result;
+  try {
+    result = await response.json();
+  } catch {
+    return false;
+  }
+  if (result?.message === InvalidPasswordMessage) return true;
+  const passwordErrors = result?.modelState?.['req.Password'];
+  return (
+    response.status() === 400 &&
+    Array.isArray(passwordErrors) &&
+    passwordErrors.some(message => typeof message === 'string' && message.trim())
+  );
+}
+
 async function hasChangePasswordForm(page: Page) {
   // Check if any frame navigated to the change-password route
   const changePasswordFrame = page.frames().find(f => {
@@ -316,12 +355,13 @@ async function hasChangePasswordForm(page: Page) {
   return false;
 }
 
-function getPossibleLoginResults() {
+function getPossibleLoginResults(hasRejectedPassword: () => boolean = () => false) {
   debug('return possible login results');
   const urls: LoginOptions['possibleResults'] = {
     [LoginResults.Success]: [/dashboard/i],
     [LoginResults.InvalidPassword]: [
       async (options?: { page?: Page }) => {
+        if (hasRejectedPassword()) return true;
         const page = options?.page;
         if (!page) {
           return false;
@@ -343,7 +383,14 @@ function getPossibleLoginResults() {
   return urls;
 }
 
-function createLoginFields(credentials: ScraperSpecificCredentials) {
+export function createLoginFields(credentials: ScraperSpecificCredentials) {
+  if (isQuickLogin(credentials)) {
+    debug('create login fields for quick login (ID and card digits)');
+    return [
+      { selector: '[formcontrolname="id"]', value: credentials.id },
+      { selector: '[formcontrolname="secondOtpParam"]', value: credentials.last4Digits },
+    ];
+  }
   debug('create login fields for username and password');
   return [
     { selector: '[formcontrolname="userName"]', value: credentials.username },
@@ -351,25 +398,54 @@ function createLoginFields(credentials: ScraperSpecificCredentials) {
   ];
 }
 
-function convertParsedDataToTransactions(
+const QUICK_LOGIN_CODE_INPUT = '[formcontrolname="otp"]';
+const QUICK_LOGIN_MAX_ATTEMPTS = 3;
+const QUICK_LOGIN_RESULT_TIMEOUT_MS = 30000;
+
+/** Clicks the first visible, enabled button in the frame whose text matches. */
+async function clickButtonByText(frame: Frame, pattern: RegExp) {
+  return frame.evaluate(source => {
+    const re = new RegExp(source);
+    const button = Array.from(document.querySelectorAll('button')).find(
+      b => !!b.offsetParent && !b.disabled && re.test(b.innerText.trim()),
+    );
+    button?.click();
+    return !!button;
+  }, pattern.source);
+}
+
+async function hasVisibleError(frame: Frame) {
+  try {
+    return await frame.evaluate(() =>
+      Array.from(document.querySelectorAll('mat-error, [role="alert"]')).some(
+        e => !!(e as HTMLElement).offsetParent && !!(e as HTMLElement).innerText.trim(),
+      ),
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function convertParsedDataToTransactions(
   data: CardTransactionDetails[],
   pendingData?: CardPendingTransactionDetails | null,
   options?: ScraperOptions,
 ): Transaction[] {
-  const pendingTransactions = pendingData?.result
-    ? pendingData.result.cardsList.flatMap(card => card.authDetalisList)
-    : [];
+  const pendingTransactions = pendingData?.result?.cardsList?.flatMap(card => card?.authDetalisList ?? []) ?? [];
 
-  const bankAccounts = data.flatMap(monthData => monthData.result.bankAccounts);
-  const regularDebitDays = bankAccounts.flatMap(accounts => accounts.debitDates);
-  const immediateDebitDays = bankAccounts.flatMap(accounts => accounts.immidiateDebits.debitDays);
+  const bankAccounts = data.flatMap(monthData => monthData?.result?.bankAccounts ?? []);
+  const regularDebitDays = bankAccounts.flatMap(accounts => accounts?.debitDates ?? []);
+  const immediateDebitDays = bankAccounts.flatMap(accounts => accounts?.immidiateDebits?.debitDays ?? []);
   const completedTransactions = [...regularDebitDays, ...immediateDebitDays].flatMap(
-    debitDate => debitDate.transactions,
+    debitDate => debitDate?.transactions ?? [],
   );
 
   const all: (ScrapedTransaction | ScrapedPendingTransaction)[] = [...pendingTransactions, ...completedTransactions];
+  const validTransactions = all.filter(
+    transaction => Boolean(transaction?.trnPurchaseDate) && ilMoment(transaction.trnPurchaseDate).isValid(),
+  );
 
-  return all.map(transaction => {
+  return validTransactions.map(transaction => {
     const numOfPayments = isPending(transaction) ? transaction.numberOfPayments : transaction.numOfPayments;
     const installments = numOfPayments
       ? {
@@ -378,14 +454,18 @@ function convertParsedDataToTransactions(
         }
       : undefined;
 
-    const date = moment(transaction.trnPurchaseDate);
+    const date = ilMoment(transaction.trnPurchaseDate);
 
     const chargedAmount = (isPending(transaction) ? transaction.trnAmt : transaction.amtBeforeConvAndIndex) * -1;
     const originalAmount = transaction.trnAmt * (transaction.trnTypeCode === TrnTypeCode.credit ? 1 : -1);
 
     const result: Transaction = {
-      identifier: !isPending(transaction) ? transaction.trnIntId : undefined,
-      type: [TrnTypeCode.regular, TrnTypeCode.standingOrder].includes(transaction.trnTypeCode)
+      identifier: !isPending(transaction)
+        ? installments
+          ? `${transaction.trnIntId}_${installments.number}`
+          : transaction.trnIntId
+        : undefined,
+      type: [TrnTypeCode.regular, TrnTypeCode.standingOrder, TrnTypeCode.debit].includes(transaction.trnTypeCode)
         ? TransactionTypes.Normal
         : TransactionTypes.Installments,
       status: isPending(transaction) ? TransactionStatuses.Pending : TransactionStatuses.Completed,
@@ -396,7 +476,7 @@ function convertParsedDataToTransactions(
       chargedAmount,
       chargedCurrency: !isPending(transaction) ? transaction.debCrdCurrencySymbol : undefined,
       description: transaction.merchantName,
-      memo: transaction.transTypeCommentDetails.toString(),
+      memo: transaction.transTypeCommentDetails?.toString() ?? '',
       category: transaction.branchCodeDesc,
     };
 
@@ -412,12 +492,39 @@ function convertParsedDataToTransactions(
   });
 }
 
-type ScraperSpecificCredentials = { username: string; password: string };
+type PasswordCredentials = { username: string; password: string };
+type QuickLoginCredentials = { id: string; last4Digits: string; otpCodeRetriever: () => Promise<string> };
+type ScraperSpecificCredentials = PasswordCredentials | QuickLoginCredentials;
+
+export function isQuickLogin(credentials: ScraperSpecificCredentials): credentials is QuickLoginCredentials {
+  return 'otpCodeRetriever' in credentials && typeof credentials.otpCodeRetriever === 'function';
+}
 
 class VisaCalScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> {
   private authorization: string | undefined = undefined;
 
   private authRequestPromise: Promise<HTTPRequest | undefined> | undefined;
+
+  private apiAuthRequestPromise: Promise<HTTPRequest | undefined> | undefined;
+
+  private initResponsePromise: Promise<unknown> | undefined;
+
+  private capturedInitResponse: unknown;
+
+  private loginFrame: Frame | undefined;
+
+  openQuickLoginPopup = async () => {
+    debug('open login popup for quick login');
+    await waitUntilElementFound(this.page, '#ccLoginDesktopBtn', true);
+    await clickButton(this.page, '#ccLoginDesktopBtn');
+    const frame = await getLoginFrame(this.page);
+    debug('navigate to the quick login tab');
+    await waitUntilElementFound(frame, '#send-otp');
+    await clickButton(frame, '#send-otp');
+    await waitUntilElementFound(frame, '[formcontrolname="id"]', true);
+    this.loginFrame = frame;
+    return frame;
+  };
 
   openLoginPopup = async () => {
     debug('open login popup, wait until login button available');
@@ -427,26 +534,69 @@ class VisaCalScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> 
     debug('get the frame that holds the login');
     const frame = await getLoginFrame(this.page);
     debug('wait until the password login tab header is available');
-    await waitUntilElementFound(frame, '#regular-login');
-    debug('navigate to the password login tab');
-    await clickButton(frame, '#regular-login');
-    debug('wait until the password login tab is active');
-    await waitUntilElementFound(frame, 'regular-login');
-
-    return frame;
+    await waitUntilElementFound(frame, PasswordLoginTabSelector);
+    // Clicking the tab navigates the iframe, and a click that lands before its app is ready is ignored.
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      debug(`navigate to the password login tab, attempt ${attempt}`);
+      const tabFrame = await getLoginFrame(this.page);
+      await clickButton(tabFrame, PasswordLoginTabSelector).catch(() => debug('password login tab not clickable'));
+      let loginFrame: Frame | null = null;
+      try {
+        await waitUntil(
+          async () => {
+            const current: Frame = await getLoginFrame(this.page);
+            const userName = await current.$('[formcontrolname="userName"]').catch(() => null);
+            loginFrame = userName && (await userName.isVisible().catch(() => false)) ? current : null;
+            return !!loginFrame;
+          },
+          'wait until the password login form is visible',
+          5000,
+          250,
+        );
+      } catch {
+        debug('password login form did not open');
+      }
+      if (loginFrame) {
+        return loginFrame;
+      }
+    }
+    throw new Error('failed to open the password login tab');
   };
 
+  private async getInitFromSessionStorage(): Promise<InitResponse | null | undefined> {
+    try {
+      return await waitUntil(
+        () => getFromSessionStorage<InitResponse>(this.page, 'init'),
+        'get init data in session storage',
+        10000,
+        1000,
+      );
+    } catch (e) {
+      const fromNetwork = await this.initResponsePromise;
+      if (!isInitResponse(fromNetwork)) throw e;
+      debug('init data not in session storage, using the account/init response');
+      return fromNetwork;
+    }
+  }
+
   async getCards() {
-    const initData = await waitUntil(
-      () => getFromSessionStorage<InitResponse>(this.page, 'init'),
-      'get init data in session storage',
-      10000,
-      1000,
-    );
+    let initData: InitResponse | null | undefined;
+    if (isInitResponse(this.capturedInitResponse)) {
+      debug('using the account/init response captured during login');
+      initData = this.capturedInitResponse;
+    } else {
+      initData = await this.getInitFromSessionStorage();
+    }
     if (!initData) {
       throw new Error('could not find "init" data in session storage');
     }
-    return initData?.result.cards.map(({ cardUniqueId, last4Digits }) => ({ cardUniqueId, last4Digits }));
+
+    const cards = initData?.result?.cards;
+    if (!Array.isArray(cards)) {
+      throw new Error('could not find cards in "init" data');
+    }
+
+    return cards.filter(Boolean).map(({ cardUniqueId, last4Digits }) => ({ cardUniqueId, last4Digits }));
   }
 
   async getAuthorizationHeader() {
@@ -481,36 +631,153 @@ class VisaCalScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> 
     return Promise.resolve('09031987-273E-2311-906C-8AF85B17C8D9');
   }
 
+  private waitForAuthRequest(timeout: number) {
+    this.authRequestPromise = this.page.waitForRequest(SSO_AUTHORIZATION_REQUEST_ENDPOINT, { timeout }).catch(e => {
+      debug('error while waiting for the token request', e);
+      return undefined;
+    });
+  }
+
+  private async captureAuthorization() {
+    const request = await this.authRequestPromise;
+    this.authorization = String(request?.headers().authorization || '').trim();
+    if (!this.authorization) {
+      const apiRequest = await this.apiAuthRequestPromise;
+      this.authorization = String(apiRequest?.headers().authorization || '').trim();
+    }
+  }
+
+  private async finishLogin(navigated: boolean) {
+    try {
+      if (!navigated) await waitForNavigation(this.page);
+      const currentUrl = await getCurrentUrl(this.page);
+      if (currentUrl.endsWith('site-tutorial')) {
+        await clickButton(this.page, 'button.btn-close');
+      }
+      await this.captureAuthorization();
+    } catch (e) {
+      const currentUrl = await getCurrentUrl(this.page);
+      if (currentUrl.endsWith('dashboard')) return;
+      const requiresChangePassword = await hasChangePasswordForm(this.page);
+      if (requiresChangePassword) return;
+      throw e;
+    }
+  }
+
+  private async enterQuickLoginCode(credentials: QuickLoginCredentials) {
+    const frame = this.loginFrame ?? (await getLoginFrame(this.page));
+    await waitUntilElementFound(frame, QUICK_LOGIN_CODE_INPUT, true, QUICK_LOGIN_RESULT_TIMEOUT_MS);
+
+    for (let attempt = 1; attempt <= QUICK_LOGIN_MAX_ATTEMPTS; attempt += 1) {
+      debug(`waiting for the one-time code (attempt ${attempt})`);
+      const code = String(await credentials.otpCodeRetriever()).replace(/\D/g, '');
+      await frame.$eval(QUICK_LOGIN_CODE_INPUT, el => {
+        (el as HTMLInputElement).value = '';
+      });
+      await frame.type(QUICK_LOGIN_CODE_INPUT, code);
+      this.waitForAuthRequest(QUICK_LOGIN_RESULT_TIMEOUT_MS);
+      const before = this.page.url();
+      const submitted =
+        (await clickButtonByText(frame, /כניסה|אישור|המשך|התחבר/)) ||
+        (await frame
+          .$eval('button[type="submit"]', b => {
+            b.click();
+            return true;
+          })
+          .catch(() => false));
+      if (!submitted) throw new Error('could not find the button to submit the one-time code');
+
+      const end = Date.now() + QUICK_LOGIN_RESULT_TIMEOUT_MS;
+      while (Date.now() < end) {
+        if (this.page.url() !== before || frame.isDetached()) return true;
+        if (await hasVisibleError(frame)) break;
+        await sleep(500);
+      }
+      if (Date.now() >= end) return false;
+      debug('Cal rejected the one-time code');
+    }
+    throw new Error(`Cal rejected the one-time code ${QUICK_LOGIN_MAX_ATTEMPTS} times`);
+  }
+
   getLoginOptions(credentials: ScraperSpecificCredentials): LoginOptions {
-    this.authRequestPromise = this.page
-      .waitForRequest(SSO_AUTHORIZATION_REQUEST_ENDPOINT, { timeout: 10_000 })
+    let passwordRejected = false;
+    this.waitForAuthRequest(10_000);
+    this.apiAuthRequestPromise = this.page
+      .waitForRequest(request => isCalApiAuthorizationRequest(request.url(), request.headers().authorization), {
+        timeout: 20_000,
+      })
       .catch(e => {
-        debug('error while waiting for the token request', e);
+        debug('no api request with an authorization header', e);
         return undefined;
       });
+    this.initResponsePromise = this.page
+      .waitForResponse(
+        response => response.url().startsWith(INIT_REQUEST_ENDPOINT) && response.request().method() === 'POST',
+        { timeout: 20_000 },
+      )
+      .then(response => response.json())
+      .then(result => {
+        this.capturedInitResponse = result;
+        return result;
+      })
+      .catch(e => {
+        debug('account/init response not captured', e);
+        return undefined;
+      });
+    const quickLogin = isQuickLogin(credentials);
     return {
       loginUrl: `${LOGIN_URL}`,
       fields: createLoginFields(credentials),
-      submitButtonSelector: 'button[type="submit"]',
-      possibleResults: getPossibleLoginResults(),
+      possibleResults: getPossibleLoginResults(() => passwordRejected),
       checkReadiness: async () => waitUntilElementFound(this.page, '#ccLoginDesktopBtn'),
-      preAction: this.openLoginPopup,
-      postAction: async () => {
-        try {
-          await waitForNavigation(this.page);
-          const currentUrl = await getCurrentUrl(this.page);
-          if (currentUrl.endsWith('site-tutorial')) {
-            await clickButton(this.page, 'button.btn-close');
+      preAction: quickLogin ? this.openQuickLoginPopup : this.openLoginPopup,
+      submitButtonSelector: quickLogin
+        ? async () => {
+            const frame = this.loginFrame ?? (await getLoginFrame(this.page));
+            if (!(await clickButtonByText(frame, /SMS|שלחו לי/))) {
+              throw new Error('could not find the button that sends the one-time code');
+            }
           }
-          const request = await this.authRequestPromise;
-          this.authorization = String(request?.headers().authorization || '').trim();
-        } catch (e) {
-          const currentUrl = await getCurrentUrl(this.page);
-          if (currentUrl.endsWith('dashboard')) return;
-          const requiresChangePassword = await hasChangePasswordForm(this.page);
-          if (requiresChangePassword) return;
-          throw e;
+        : async () => {
+            const frame = await getLoginFrame(this.page);
+            const controller = new AbortController();
+            const navigation = waitForNavigation(this.page, { signal: controller.signal });
+            const rejection = this.page.waitForResponse(isInvalidPasswordResponse, {
+              signal: controller.signal,
+              timeout: 0,
+            });
+            try {
+              try {
+                [passwordRejected] = await Promise.all([
+                  Promise.race([navigation.then(() => false), rejection.then(() => true)]),
+                  clickButton(frame, 'button[type="submit"]'),
+                ]);
+              } finally {
+                controller.abort();
+                await Promise.allSettled([navigation, rejection]);
+              }
+              if (passwordRejected) return;
+              const currentUrl = await getCurrentUrl(this.page);
+              if (currentUrl.endsWith('site-tutorial')) {
+                await clickButton(this.page, 'button.btn-close');
+              }
+            } catch (e) {
+              const currentUrl = await getCurrentUrl(this.page);
+              if (currentUrl.endsWith('dashboard')) return;
+              const requiresChangePassword = await hasChangePasswordForm(this.page);
+              if (requiresChangePassword) return;
+              throw e;
+            }
+          },
+      postAction: async () => {
+        if (!quickLogin) {
+          // Password login may finish without the legacy SSO request, so capture the token from
+          // the first authorised API request as well. Skipped when the password was rejected.
+          if (!passwordRejected) await this.finishLogin(true);
+          return;
         }
+        const navigated = await this.enterQuickLoginCode(credentials);
+        await this.finishLogin(navigated);
       },
       userAgent: apiHeaders['User-Agent'],
     };
@@ -518,13 +785,13 @@ class VisaCalScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> 
 
   private async fetchCardData(
     card: { cardUniqueId: string; last4Digits: string },
-    startMoment: moment.Moment,
+    startMoment: Moment,
     startDate: Date,
     futureMonthsToScrape: number,
     Authorization: string,
     xSiteId: string,
   ): Promise<TransactionsAccount> {
-    debug('fetch frames (misgarot) for card %s', card.cardUniqueId);
+    debug('fetch frames (misgarot) for card %s', card.last4Digits);
     const frames = await fetchPost<FramesResponse>(
       FRAMES_REQUEST_ENDPOINT,
       { cardsForFrameData: [{ cardUniqueId: card.cardUniqueId }] },
@@ -536,7 +803,12 @@ class VisaCalScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> 
       },
     );
 
-    debug('frames response for card %s: %O', card.cardUniqueId, frames);
+    debug(
+      'frames response for card %s: bank-issued group %s, cal-issued group %s',
+      card.last4Digits,
+      frames.result?.bankIssuedCards ? 'present' : 'missing',
+      frames.result?.calIssuedCards ? 'present' : 'missing',
+    );
 
     // Look for card-level frame in both calIssuedCards and bankIssuedCards
     const bankIssuedFrame = frames.result?.bankIssuedCards?.cardLevelFrames?.find(
@@ -569,16 +841,16 @@ class VisaCalScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> 
       accountGroup = frames.result.calIssuedCards;
     }
 
-    debug('searching for frame for card %s, found: %O', card.cardUniqueId, frame);
-    debug('card type for card %s: %s', card.cardUniqueId, cardType);
+    debug('searching for frame for card %s, found: %s', card.last4Digits, !!frame);
+    debug('card type for card %s: %s', card.last4Digits, cardType);
 
     const balanceDate: string | null | undefined = frame?.nextDebitDate ?? accountGroup?.nextTotalDebitDateForAccount;
 
-    const finalMonthToFetchMoment = moment().add(futureMonthsToScrape, 'month');
+    const finalMonthToFetchMoment = ilMoment().add(futureMonthsToScrape, 'month');
     const months = finalMonthToFetchMoment.diff(startMoment, 'months');
     const allMonthsData: CardTransactionDetails[] = [];
 
-    debug(`fetch pending transactions for card ${card.cardUniqueId}`);
+    debug(`fetch pending transactions for card ${card.last4Digits}`);
     let pendingData = await fetchPost(
       PENDING_TRANSACTIONS_REQUEST_ENDPOINT,
       { cardUniqueIDArray: [card.cardUniqueId] },
@@ -590,7 +862,7 @@ class VisaCalScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> 
       },
     );
 
-    debug(`fetch completed transactions for card ${card.cardUniqueId}`);
+    debug(`fetch completed transactions for card ${card.last4Digits}`);
     for (let i = 0; i <= months; i++) {
       const month = finalMonthToFetchMoment.clone().subtract(i, 'months');
       const monthData = await fetchPost(
@@ -629,7 +901,7 @@ class VisaCalScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> 
     debug('filter out old transactions');
     const txns =
       (this.options.outputData?.enableTransactionsFilterByDate ?? true)
-        ? filterOldTransactions(transactions, moment(startDate), this.options.combineInstallments || false)
+        ? filterOldTransactions(transactions, ilMoment(startDate), this.options.combineInstallments || false)
         : transactions;
 
     const balanceAmount = getBalanceAmount(frame, accountGroup);
@@ -647,9 +919,9 @@ class VisaCalScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> 
   }
 
   async fetchData(): Promise<ScraperScrapingResult> {
-    const defaultStartMoment = moment().subtract(1, 'years').subtract(6, 'months').add(1, 'day');
+    const defaultStartMoment = ilMoment().subtract(1, 'years').subtract(6, 'months').add(1, 'day');
     const startDate = this.options.startDate || defaultStartMoment.toDate();
-    const startMoment = moment.max(defaultStartMoment, moment(startDate));
+    const startMoment = ilMoment.max(defaultStartMoment, ilMoment(startDate));
     debug(`fetch transactions starting ${startMoment.format()}`);
 
     const [cards, xSiteId, Authorization] = await Promise.all([
@@ -660,13 +932,27 @@ class VisaCalScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> 
 
     const futureMonthsToScrape = this.options.futureMonthsToScrape ?? 1;
 
-    const accounts = await Promise.all(
-      cards.map(card => this.fetchCardData(card, startMoment, startDate, futureMonthsToScrape, Authorization, xSiteId)),
+    const { accounts, errors } = await scrapeAccounts(
+      cards,
+      card => this.fetchCardData(card, startMoment, startDate, futureMonthsToScrape, Authorization, xSiteId),
+      {
+        debugName: 'visa-cal',
+        label: card => card.last4Digits,
+        // CAL's edge rejects bursts of parallel card requests (HTTP 400 "Request Rejected").
+        delayBetweenItemsMs: CARD_FETCH_DELAY_MS,
+      },
     );
+    if (accounts.length === 0 && errors.length > 0) {
+      throw new Error(errors[0]);
+    }
 
     debug('return the scraped accounts');
 
-    debug(JSON.stringify(accounts, null, 2));
+    debug(
+      'returning %d accounts with %d transactions',
+      accounts.length,
+      accounts.reduce((sum, account) => sum + account.txns.length, 0),
+    );
     return {
       success: true,
       accounts,

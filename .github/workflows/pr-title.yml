@@ -1,18 +1,18 @@
-name: Validate Conventional Commit title
+name: Validate PR title
 
 on:
-  pull_request:
+  pull_request_target:
     types: [opened, edited, synchronize, reopened]
+
+permissions:
+  pull-requests: read
 
 jobs:
   validate:
+    name: Validate Conventional Commit title
     runs-on: ubuntu-latest
     steps:
-      - name: install commitlint
-        run: npm install -g @commitlint/cli @commitlint/config-angular
-      - name: config commitlint
-        run: |
-          echo "module.exports = {extends: ['@commitlint/config-angular']}" > commitlint.config.js
-      - name: validate PR title
-        run: |
-          echo "${{ github.event.pull_request.title }}" | commitlint
+      - name: Validate PR title
+        uses: amannn/action-semantic-pull-request@v5
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

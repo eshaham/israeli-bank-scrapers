@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/eshaham/israeli-bank-scrapers/security/advisories/new
+    about: Report credential, token, or workflow vulnerabilities privately.
+  - name: Usage questions and community support
+    url: https://discord.gg/2UvGM7aX4p
+    about: Ask questions and discuss usage with the community.

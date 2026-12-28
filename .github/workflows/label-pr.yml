@@ -14,7 +14,6 @@ permissions:
 
 concurrency:
   group: scraper-label-reconciliation
-  queue: max
   cancel-in-progress: false
 
 jobs:

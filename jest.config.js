@@ -4,7 +4,21 @@
 const config = {
   preset: 'ts-jest',
   clearMocks: true,
-  coverageDirectory: 'coverage',
+  coverageDirectory: '../coverage',
+  collectCoverageFrom: [
+    'helpers/**/*.ts',
+    'scrapers/base-scraper.ts',
+    'scrapers/base-scraper-with-browser.ts',
+    '!**/*.test.ts',
+  ],
+  coverageThreshold: {
+    global: {
+      statements: 80,
+      branches: 70,
+      functions: 75,
+      lines: 80,
+    },
+  },
   rootDir: './src',
   transform: {
     '^.+\\.ts$': ['ts-jest'],

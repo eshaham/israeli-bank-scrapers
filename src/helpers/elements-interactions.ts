@@ -40,8 +40,7 @@ async function waitUntilIframeFound(
 
 async function fillInput(pageOrFrame: Page | Frame, inputSelector: string, inputValue: string): Promise<void> {
   await pageOrFrame.$eval(inputSelector, (input: Element) => {
-    const inputElement = input;
-    // @ts-ignore
+    const inputElement = input as HTMLInputElement;
     inputElement.value = '';
   });
   await pageOrFrame.type(inputSelector, inputValue);
@@ -50,12 +49,11 @@ async function fillInput(pageOrFrame: Page | Frame, inputSelector: string, input
 async function setValue(pageOrFrame: Page | Frame, inputSelector: string, inputValue: string): Promise<void> {
   await pageOrFrame.$eval(
     inputSelector,
-    (input: Element, value) => {
-      const inputElement = input;
-      // @ts-ignore
+    (input: Element, value: string) => {
+      const inputElement = input as HTMLInputElement;
       inputElement.value = value;
     },
-    [inputValue],
+    inputValue,
   );
 }
 
@@ -73,6 +71,11 @@ async function clickLink(page: Page, aSelector: string) {
   });
 }
 
+function isMissingElementError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return /failed to find elements? matching selector/i.test(message);
+}
+
 async function pageEvalAll<R>(
   page: Page | Frame,
   selector: string,
@@ -86,7 +89,7 @@ async function pageEvalAll<R>(
     result = await page.$$eval(selector, callback, ...args);
   } catch (e) {
     // TODO temporary workaround to puppeteer@1.5.0 which breaks $$eval bevahvior until they will release a new version.
-    if (!(e as Error).message.startsWith('Error: failed to find elements matching selector')) {
+    if (!isMissingElementError(e)) {
       throw e;
     }
   }
@@ -107,7 +110,7 @@ async function pageEval<R>(
     result = await pageOrFrame.$eval(selector, callback, ...args);
   } catch (e) {
     // TODO temporary workaround to puppeteer@1.5.0 which breaks $$eval bevahvior until they will release a new version.
-    if (!(e as Error).message.startsWith('Error: failed to find element matching selector')) {
+    if (!isMissingElementError(e)) {
       throw e;
     }
   }

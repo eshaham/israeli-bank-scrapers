@@ -1,6 +1,8 @@
-import moment, { type Moment } from 'moment';
+import { parseDateOrFallback, ilMoment, type Moment } from '../helpers/dates';
 import { type Page } from 'puppeteer';
 import { SHEKEL_CURRENCY } from '../constants';
+import { parseAmount } from '../helpers/amounts';
+import { maskIdentifier } from '../helpers/debug';
 import {
   clickButton,
   elementPresentOnPage,
@@ -17,7 +19,7 @@ import { type ScraperOptions } from './interface';
 const LOGIN_URL = 'https://login.yahav.co.il/login/';
 const BASE_URL = 'https://digital.yahav.co.il/BaNCSDigitalUI/app/index.html#/';
 const INVALID_DETAILS_SELECTOR = '.ui-dialog-buttons';
-const CHANGE_PASSWORD_OLD_PASS = 'input#ef_req_parameter_old_credential';
+const OLD_LOGIN_FIELD_SELECTOR = 'input#ef_req_parameter_old_credential';
 const BASE_WELCOME_URL = `${BASE_URL}main/home`;
 
 const PORTFOLIO_FORM = 'form[name="formPortfolioSelect"]';
@@ -25,6 +27,9 @@ const ACCOUNT_ID_SELECTOR_SINGLE = 'span.portfolio-value';
 const ACCOUNT_ID_SELECTOR_MULTI = `${PORTFOLIO_FORM} .selected-item-top`;
 const PORTFOLIO_OPTION_SELECTOR = `${PORTFOLIO_FORM} .drop-down-item-list li.drop-down-item`;
 const ACCOUNT_DETAILS_SELECTOR = '.account-details';
+// On /main/home the assets chart legend has one entry per asset type; "ilsaccounts" is the checking (עו"ש) balance.
+// (The ".current-account-details" value on the statements page is the daily-deposit balance, not the checking one.)
+const CHECKING_BALANCE_SELECTOR = '#___ilsaccounts___ .legend-value';
 const DATE_FORMAT = 'DD/MM/YYYY';
 
 const USER_ELEM = '#username';
@@ -54,29 +59,30 @@ function getPossibleLoginResults(page: Page): PossibleLoginResults {
 
   urls[LoginResults.ChangePassword] = [
     async () => {
-      return elementPresentOnPage(page, `${CHANGE_PASSWORD_OLD_PASS}`);
+      return elementPresentOnPage(page, OLD_LOGIN_FIELD_SELECTOR);
     },
   ];
 
   return urls;
 }
 
-function getAmountData(amountStr: string) {
-  const amountStrCopy = amountStr.replace(',', '');
-  return parseFloat(amountStrCopy);
-}
-
 function getTxnAmount(txn: ScrapedTransaction) {
-  const credit = getAmountData(txn.credit);
-  const debit = getAmountData(txn.debit);
+  const credit = parseAmount(txn.credit);
+  const debit = parseAmount(txn.debit);
   return (Number.isNaN(credit) ? 0 : credit) - (Number.isNaN(debit) ? 0 : debit);
 }
 
 type TransactionsTr = { id: string; innerDivs: string[] };
 
-function convertTransactions(txns: ScrapedTransaction[], options?: ScraperOptions): Transaction[] {
-  return txns.map(txn => {
-    const convertedDate = moment(txn.date, DATE_FORMAT).toISOString();
+export function convertTransactions(txns: ScrapedTransaction[], options?: ScraperOptions): Transaction[] {
+  return txns.flatMap(txn => {
+    if (!txn) {
+      return [];
+    }
+    const convertedDate = parseDateOrFallback(txn.date, DATE_FORMAT);
+    if (!convertedDate) {
+      return [];
+    }
     const convertedAmount = getTxnAmount(txn);
     const result: Transaction = {
       type: TransactionTypes.Normal,
@@ -95,23 +101,26 @@ function convertTransactions(txns: ScrapedTransaction[], options?: ScraperOption
       result.rawTransaction = getRawTransaction(txn);
     }
 
-    return result;
+    return [result];
   });
 }
 
-function handleTransactionRow(txns: ScrapedTransaction[], txnRow: TransactionsTr) {
-  const div = txnRow.innerDivs;
+export function handleTransactionRow(txns: ScrapedTransaction[], txnRow: TransactionsTr) {
+  const div = txnRow?.innerDivs;
+  if (!Array.isArray(div) || div.length < 6) {
+    return;
+  }
 
   // Remove anything except digits.
   const regex = /\D+/gm;
 
   const tx: ScrapedTransaction = {
-    date: div[1],
-    reference: div[2].replace(regex, ''),
+    date: div[1] ?? '',
+    reference: (div[2] ?? '').replace(regex, ''),
     memo: '',
-    description: div[3],
-    debit: div[4],
-    credit: div[5],
+    description: div[3] ?? '',
+    debit: div[4] ?? '',
+    credit: div[5] ?? '',
     status: TransactionStatuses.Completed,
   };
 
@@ -153,7 +162,7 @@ async function searchByDates(page: Page, startDate: Moment) {
   // Read the input value (set by ng-value/textToDateFilter, always DD/MM/YYYY) to determine which
   // month the calendar opened on — avoids parsing the header text which renders in the account's locale.
   const inputValue = await page.$eval(`${FROM_PICKER} .date-picker-input`, el => (el as HTMLInputElement).value);
-  const displayedMoment = moment(inputValue, 'DD/MM/YYYY');
+  const displayedMoment = ilMoment(inputValue, 'DD/MM/YYYY');
   const monthsToGoBack =
     (displayedMoment.year() - startDate.year()) * 12 + (displayedMoment.month() - startDate.month());
   for (let i = 0; i < monthsToGoBack; i += 1) {
@@ -168,10 +177,36 @@ async function searchByDates(page: Page, startDate: Moment) {
   await clickButton(page, daySelector);
 }
 
+/**
+ * Parses a Yahav amount such as "1,234.56 ₪", "-1,234.56 ₪", "1,234.56- ₪" or "(1,234.56)".
+ * Returns undefined for anything that is not a single clear amount (e.g. a date).
+ */
+export function parseBalanceText(text: string | null | undefined): number | undefined {
+  if (!text) return undefined;
+  const cleaned = text.replace(/[\u200e\u200f\u202a-\u202e\s]/g, '').replace(/₪|ש"ח|ש״ח/g, '');
+  if (!/^[\d.,\-()]+$/.test(cleaned)) return undefined;
+  const negative = /^\(.*\)$/.test(cleaned) || cleaned.startsWith('-') || cleaned.endsWith('-');
+  const digits = cleaned.replace(/[^\d.,]/g, '');
+  if (!/^(\d{1,3}(,\d{3})*|\d+)(\.\d{1,2})?$/.test(digits)) return undefined;
+  const value = parseFloat(digits.replace(/,/g, ''));
+  return negative && value !== 0 ? -value : value;
+}
+
+export const parseBalance = parseBalanceText;
+
+async function getCheckingBalance(page: Page): Promise<number | undefined> {
+  const text = await page
+    .waitForSelector(CHECKING_BALANCE_SELECTOR, { timeout: 10000 })
+    .then(el => el?.evaluate(node => node.textContent?.trim() ?? null) ?? null)
+    .catch(() => null);
+  return parseBalanceText(text);
+}
+
 async function fetchAccountData(
   page: Page,
   startDate: Moment,
   accountID: string,
+  balance: number | undefined,
   options?: ScraperOptions,
 ): Promise<TransactionsAccount> {
   await waitUntilElementDisappear(page, '.loading-bar-spinner');
@@ -181,6 +216,7 @@ async function fetchAccountData(
 
   return {
     accountNumber: accountID,
+    balance,
     txns,
   };
 }
@@ -225,7 +261,7 @@ async function selectPortfolio(page: Page, targetID: string) {
     },
     targetID,
   );
-  if (!clicked) throw new Error(`Portfolio option not found for ID: ${targetID}`);
+  if (!clicked) throw new Error(`Portfolio option not found for ID: ${maskIdentifier(targetID)}`);
   await waitUntilElementDisappear(page, '.loading-bar-spinner');
 }
 
@@ -243,9 +279,11 @@ async function fetchAccounts(page: Page, startDate: Moment, options?: ScraperOpt
       await selectPortfolio(page, portfolioID);
     }
     await waitUntilElementFound(page, ACCOUNT_DETAILS_SELECTOR, true);
+    // Still on /main/home for this portfolio: read its checking balance before opening the statements.
+    const balance = await getCheckingBalance(page);
     await clickButton(page, ACCOUNT_DETAILS_SELECTOR);
     await waitUntilElementFound(page, '.statement-options .selected-item-top', true);
-    accounts.push(await fetchAccountData(page, startDate, portfolioID, options));
+    accounts.push(await fetchAccountData(page, startDate, portfolioID, balance, options));
   }
 
   return accounts;
@@ -268,7 +306,7 @@ async function redirectOrDialog(page: Page) {
   }
 
   const promise1 = page.waitForSelector(ACCOUNT_DETAILS_SELECTOR, { timeout: 30000 });
-  const promise2 = page.waitForSelector(CHANGE_PASSWORD_OLD_PASS, { timeout: 30000 });
+  const promise2 = page.waitForSelector(OLD_LOGIN_FIELD_SELECTOR, { timeout: 30000 });
   const promises = [promise1, promise2];
 
   await Promise.race(promises);
@@ -296,9 +334,9 @@ class YahavScraper extends BaseScraperWithBrowser<ScraperSpecificCredentials> {
   async fetchData() {
     await waitUntilElementFound(this.page, ACCOUNT_DETAILS_SELECTOR, true);
 
-    const defaultStartMoment = moment().subtract(3, 'months').add(1, 'day');
+    const defaultStartMoment = ilMoment().subtract(3, 'months').add(1, 'day');
     const startDate = this.options.startDate || defaultStartMoment.toDate();
-    const startMoment = moment.min(moment.max(defaultStartMoment, moment(startDate)), moment());
+    const startMoment = ilMoment.min(ilMoment.max(defaultStartMoment, ilMoment(startDate)), ilMoment());
 
     const accounts = await fetchAccounts(this.page, startMoment, this.options);
 
